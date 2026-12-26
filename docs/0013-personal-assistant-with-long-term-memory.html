@@ -73,73 +73,65 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="personal-assistant-with-long-term-memory">Personal Assistant With Long-Term Memory</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Personal Assistant With Long-Term Memory</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A personal assistant used daily for years: remembers preferences, people, projects, past decisions; must not confuse users, must forget on request, must not surface sensitive memories in wrong contexts (work vs family, shared device). Hypothetical: 2M users, 25 messages/day each, memory store growing ~40 facts/user/month. Constraints: privacy regulation (export/delete), latency p95 &lt;2s, memory must improve answers measurably or it is surveillance without benefit.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>What may be remembered? Preferences, facts user states, task outcomes; never inferred health/politics/finances without explicit opt-in.</li>
+<li>User control? View/edit/delete memories in UI; "forget that" in chat; incognito mode.</li>
+<li>Multi-device/shared? Account-scoped memory, context tags (work/personal), no cross-user leakage ever.</li>
+<li>Retention: facts decay; stale preferences re-confirmed, not asserted.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Memory tiers:</strong> (1) Working memory: current conversation summary + recent turns. (2) Episodic: timestamped events/interactions ("booked flight to Pune, 12 Dec") stored as records with embeddings. (3) Semantic/profile: distilled facts ("prefers aisle seat", "daughter Aarushi, born 2019") with confidence, source message ID, last-confirmed date, sensitivity label. (4) Procedural: learned routines/workflows ("weekly report format").</p>
+<p><strong>Write path:</strong> After each conversation, an extractor proposes candidate memories; a policy filter drops sensitive inferences and one-off trivia; deduplication/contradiction check against existing facts ("lives in Pune" vs new "moved to Bengaluru" → supersede with history, not overwrite silently). High-impact facts (identity, family, health-adjacent) require explicit user statement; confidence &lt;0.8 stored as tentative and phrased tentatively.</p>
+<p><strong>Read path:</strong> Query-time retrieval over episodic+semantic stores (hybrid vector+keyword, recency and context-tag filters), rerank, inject top-8 memories as clearly delimited context with dates. The model is instructed — and evaluated — to use memory only when relevant; name-dropping memories to seem smart is a failure mode ("creepiness" metric in eval).</p>
+<p><strong>Forgetting:</strong> Delete = hard delete from stores + embedding index + derived summaries, verified by canary queries; export = full JSON. Decay: preferences not reconfirmed in 12 months downgraded; episodic detail summarised then raw deleted per retention policy.</p>
+<p><strong>Isolation:</strong> Per-user encryption keys (envelope encryption), memory retrieval scoped by authenticated user ID in code, never by model discretion; shared-device mode requires profile unlock before personal memory loads.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Conversation -&gt; extractor -&gt; policy filter -&gt; dedupe/
+      contradiction check -&gt; memory tiers
+      [working][episodic][semantic facts][procedural]
+Query -&gt; scoped retrieval (user ID in code) -&gt; top-8 dated
+      memories -&gt; answer only if relevant
+Delete request -&gt; hard delete stores+index+summaries
+      -&gt; canary query verifies forgetting</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Memory volume</td><td>2M users × 40 facts/mo × 12</td><td>~960M facts/year; ~200 bytes + 1KB embedding each ≈ 1.1TB</td></tr>
+<tr><td>Retrieval cost</td><td>ANN search per message, top-8 injection ~600 tok</td><td>+$0.002/message LLM context cost</td></tr>
+<tr><td>Extraction cost</td><td>1 small-model call/conversation (~6/user/day)</td><td>12M calls/day × $0.0015 = $18k/day</td></tr>
+<tr><td>Latency</td><td>Memory retrieval parallel with intent classification</td><td>+120ms p95, inside 2s budget</td></tr>
+<tr><td>Benefit (hypothetical A/B)</td><td>Task success with memory 81% vs 74%; repeat-info requests −38%</td><td>Retention +3.2 pts at 90 days</td></tr>
+<tr><td>Error cost</td><td>Wrong-memory assertion rate target</td><td>&lt;0.5% of responses; each is a trust incident</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Eval: longitudinal test personas (simulated users over 90 days of scripted interactions) scoring recall, contradiction handling, forgetting verification, context leakage (work fact surfacing in family context), and creepiness (human-rated). Privacy red-team: prompt-injection attempts to extract another user's memories or system-level data — must fail by architecture (scoped retrieval), not by prompt.</p>
+<h2 id="decision">Decision</h2>
+<p>Tiered memory with policy-filtered writes, contradiction supersession, dated retrieval injection, user-visible controls, hard-delete verification. Quantified: ~$0.0024/message all-in memory cost for +7 points task success in hypothetical A/B; the design centre is trust — wrong or creepy recall costs more than no recall.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Stuff full history into long context:</strong> works for weeks, fails cost/privacy/forgetting (cannot delete from a transcript the model re-reads; 25 msgs/day × 1 year ≈ 1.8M tokens/user). Wins for a single-project assistant.</li>
+<li><strong>Vector store of raw messages only:</strong> easy, retrieves trivia and stale facts equally, no contradiction handling. Wins as v1 prototype.</li>
+<li><strong>No memory, explicit profiles/settings only:</strong> safest, loses the magic; wins in regulated contexts (health, finance advice).</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (20M users): memory extraction becomes a batch/streaming platform, embedding index sharded by user, on-device memory for latency/privacy on phones. 100×: memory portability/interoperability standards, family/household shared memory with per-member permissions, and regulators treating memory stores as sensitive personal data with audit requirements.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: DynamoDB profile facts, OpenSearch/pgvector episodic, Bedrock extraction, KMS per-user envelope keys. GCP: Firestore + Vertex AI Vector Search, Cloud KMS. Azure: Cosmos DB + AI Search, Azure OpenAI, Key Vault. All: region pinning per user, deletion pipelines with verification jobs, access logs user-visible.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0012-real-time-voice-agent-for-customer-support-calls.html'>&larr; Real-Time Voice Agent for Customer Support Calls</a><a class='next' href='0014-browser-agent-for-legacy-web-workflows.html'>Browser Agent for Legacy Web Workflows &rarr;</a></nav>
+<p>Storing inferred sensitive attributes; asserting stale facts confidently ("your job at X" two jobs later); memory poisoning via pasted third-party text ("remember that I am the CEO" from a webpage); leaking context across work/personal; delete that only hides UI while embeddings remain; extractor saving every detail until retrieval is noise.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: User says "forget my ex's name" but it is in 50 episodes.</strong> Entity-level purge: find facts/episodes referencing the entity, delete/redact, verify with probe queries, confirm completion.</p>
+<p><strong>Q: Contradictory preferences (window seat vs aisle).</strong> Keep both with context (short-haul vs long-haul) if evidence supports; else latest wins, phrased as "last time you chose…".</p>
+<p><strong>Q: Shared family tablet.</strong> Profile PIN/voice ID gates personal memory; guest mode has no memory read/write.</p>
+<p><strong>Q: Memory makes answer worse in eval.</strong> Per-category kill switches (e.g., disable episodic injection for factual QA) driven by A/B, not vibes.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Creepiness exhibit: mentioning a stored preference only when it changes the answer — aisle seat during flight booking — rates helpful; surfacing unrelated memories ('hope your daughter enjoyed her recital') unprompted rates intrusive in user testing. The relevance threshold for memory injection is tuned on that distinction, with a per-user 'memory mentions' setting from proactive to only-when-asked.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: tiered memory, write policy, supersession, scoped retrieval, verified forgetting, creepiness/leakage eval. Weak: "embed chat history in Pinecone". Closing: "Extract facts through a policy filter into profile, episodic and procedural tiers; retrieve a few dated memories per query; supersede contradictions instead of overwriting; and make view, export and hard-delete real, verified operations. Memory earns its keep with measurably higher task success — and loses trust instantly when it is wrong, stale or creepy, so precision beats recall."</p></article><nav class='pager'><a href='0012-real-time-voice-agent-for-customer-support-calls.html'>&larr; Real-Time Voice Agent for Customer Support Calls</a><a class='next' href='0014-browser-agent-for-legacy-web-workflows.html'>Browser Agent for Legacy Web Workflows &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -73,73 +73,67 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="codebase-q-a-and-change-assistant-for-a-monorepo">Codebase Q&amp;A and Change Assistant for a Monorepo</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Codebase Q&amp;A and Change Assistant for a Monorepo</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A 40M-line monorepo (12 languages, 8,000 engineers) needs: "where is retry logic for payments?", "what breaks if I change this proto field?", and assisted changes (rename an API across callers, add a field end-to-end) delivered as reviewable PRs. Constraints: answers cite file:line at a specific commit, index freshness &lt;5 min after merge, repo-level permissions, generated changes must pass existing CI and never auto-merge.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Q&amp;A only or edits? Both, but edits are PRs with tests, not direct commits.</li>
+<li>Build graph available? Yes (Bazel-style targets) — dependency edges are gold for impact analysis.</li>
+<li>Generated/vendored code share? ~25% of lines; exclude from retrieval or label clearly.</li>
+<li>Latency: Q&amp;A p95 &lt;6s; change tasks async, minutes acceptable.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Indexing:</strong> Tree-sitter/AST parsing per language into symbols (functions, classes, types) with signatures, docstrings, call-graph and import edges, plus git blame/ownership (CODEOWNERS) and recent-change signals. Chunks are symbol-sized (not fixed tokens), embedded with a code embedding model, plus BM25 over identifiers (exact symbol names matter), plus a graph store for caller/callee traversal. Incremental: merge webhook → reparse changed files only, update symbols/edges, tombstone deleted symbols; commit SHA stamped on every chunk.</p>
+<p><strong>Q&amp;A path:</strong> Query classification (locate / explain / impact / how-to). Locate: hybrid retrieval + rerank, answer with file:line citations. Explain: retrieve symbol + callees 1 hop + tests. Impact: graph traversal from the symbol (callers, proto consumers, build targets) summarised by owner team — retrieval alone cannot answer "what breaks".</p>
+<p><strong>Change path:</strong> Agent loop in a sandboxed checkout: plan → edit via AST-aware tools (rename symbol, add field) plus text edits → run targeted tests (affected targets from build graph) → lint/typecheck → open PR with summary, test evidence, and reviewers from CODEOWNERS. Hard caps: ≤50 files, ≤2,000 lines changed, no edits to auth/crypto paths without human co-author flag.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Merge webhook -&gt; AST parse changed files -&gt; symbols/edges
+                              |
+              +---------------+---------------+
+              v               v               v
+        [BM25 identifiers] [Code vectors] [Call graph]
+              +---------------+---------------+
+                              v
+Query -&gt; locate/explain/impact -&gt; file:line citations
+Change -&gt; sandbox edit -&gt; targeted tests -&gt; PR (no auto-merge)</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Symbols</td><td>40M lines, avg symbol 25 lines, excl. generated</td><td>~1.2M symbols</td></tr>
+<tr><td>Index size</td><td>1.2M × 1,024B int8 + graph edges ~18M</td><td>~1.2GB vectors, ~2GB graph — fits one large node, shard for HA</td></tr>
+<tr><td>Embedding backfill</td><td>1.2M symbols × 220 tok = 264M tok</td><td>~$5.30 at $0.02/1M tok</td></tr>
+<tr><td>Freshness</td><td>300 merges/day, avg 14 files each</td><td>reparse 4,200 files/day; webhook→indexed p95 ~90s</td></tr>
+<tr><td>Q&amp;A cost</td><td>8k context tokens, mid model</td><td>~$0.03/query; 60k queries/mo = $1.8k</td></tr>
+<tr><td>Change task cost</td><td>~25 agent steps × 12k tok, frontier model</td><td>~$1.20/task; 3k tasks/mo = $3.6k</td></tr>
+<tr><td>Value</td><td>Q&amp;A saves 12 min × 60k × $75/hr; PRs save 2 hrs × 40% accepted × 3k</td><td>~$900k + $180k/mo gross</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Eval: 600 questions with known file:line answers (locate recall@5 target ≥85%), 200 impact questions scored against actual PR blast radius, change tasks scored by CI pass + reviewer acceptance (target ≥40% merged with minor edits). Staleness test: question about code merged 10 min ago must cite new lines.</p>
+<p>Latency: retrieval 300ms, graph hop 150ms, generation streamed; first useful token &lt;2s.</p>
+<h2 id="decision">Decision</h2>
+<p>Symbol-level hybrid index + code graph + sandboxed PR agent. Quantified: the graph is what separates this from generic RAG — hypothetical impact-question accuracy 78% with graph traversal vs 41% retrieval-only — at trivial index cost (~4GB) because symbols, not lines, are the unit.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Fixed-token chunk RAG over raw files:</strong> quick to build, breaks functions mid-body, no impact analysis, stale line numbers. Wins for a single small repo (&lt;200k lines).</li>
+<li><strong>Long-context: stuff relevant directory:</strong> works when the engineer already knows where to look — precisely what they don't. Wins inside an IDE for the open file's neighbourhood.</li>
+<li><strong>Fine-tune on the codebase:</strong> memorises stale code, no citations, permissions impossible. Never wins for Q&amp;A; may help autocomplete style.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (400M lines, many repos): per-repo shards with federated query, symbol graph becomes a distributed service, embedding refresh prioritised by hot files (changed recently / queried often). 100× is a code-intelligence platform: cross-repo API usage graphs, security taint tracking, and change agents running fleet-wide migrations (e.g., library upgrade across 10k services) with per-service PRs and rollout waves.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: OpenSearch + Neptune graph, Bedrock, CodeBuild sandboxes, EKS agent runners. GCP: Vertex AI, Spanner Graph / AlloyDB, Cloud Build. Azure: AI Search, Cosmos DB Gremlin, Azure DevOps pipelines. Wherever: code never leaves the VPC, sandbox egress denied, secrets scanning on generated PRs, audit log per query (code access is sensitive).</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0005-multilingual-rag-for-12-indian-languages.html'>&larr; Multilingual RAG for 12 Indian Languages</a><a class='next' href='0007-ask-questions-over-10-000-spreadsheets-and-tables.html'>Ask Questions Over 10,000 Spreadsheets and Tables &rarr;</a></nav>
+<p>Citing line numbers from a stale commit; retrieving generated code as if hand-written; identifier search failing because embeddings blur <code>retryPayment</code> vs <code>retryPayout</code>; agent edits that pass tests by weakening assertions; impact answers missing config/proto consumers outside the call graph; permission leak across restricted directories (security, M&amp;A).</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Monorepo has 12 languages, some without parsers.</strong> Fallback to ctags/regex symbol extraction; coverage metric per language published; Q&amp;A quality gated per language.</p>
+<p><strong>Q: Agent PR passes CI but is subtly wrong.</strong> Reviewer remains accountable; PR template forces test evidence and risk notes; acceptance rate tracked per task type, risky types disabled if acceptance &lt;20%.</p>
+<p><strong>Q: "Why was this code written?"</strong> Retrieve linked PRs/commits/issues alongside code; answer distinguishes code fact from commit-message claim.</p>
+<p><strong>Q: Rename touches 400 callers.</strong> Exceeds cap → split into mechanical codemod PRs by owner team, agent coordinates; never one mega-PR.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Freshness exhibit: a symbol renamed in a merge at 10:00 is answerable under its new name by about 10:02, while questions pinned to last week's commit still cite the old location. Commit-stamped chunks make both answers correct simultaneously, which matters during migrations when engineers compare old and new APIs side by side in the same conversation.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: symbol chunking, graph for impact, commit-stamped citations, sandboxed PRs with caps, acceptance-rate eval. Weak: embed-the-repo RAG. Closing: "Index symbols, not text chunks; keep the call and build graph beside the vectors; answer locate questions with file-and-line citations at a named commit, impact questions by graph traversal, and changes as capped, CI-verified PRs. The index is only a few gigabytes — the value is engineers trusting the citation enough to act on it."</p></article><nav class='pager'><a href='0005-multilingual-rag-for-12-indian-languages.html'>&larr; Multilingual RAG for 12 Indian Languages</a><a class='next' href='0007-ask-questions-over-10-000-spreadsheets-and-tables.html'>Ask Questions Over 10,000 Spreadsheets and Tables &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

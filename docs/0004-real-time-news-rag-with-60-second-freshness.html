@@ -73,73 +73,67 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="real-time-news-rag-with-60-second-freshness">Real-Time News RAG With 60-Second Freshness</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Real-Time News RAG With 60-Second Freshness</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A news product answers questions over wire feeds, publisher RSS and transcripts: "What just happened with the rate decision?" Articles must be searchable within 60 seconds of publication, answers must distinguish developing stories from confirmed facts, and corrections/retractions must propagate. Hypothetical scale: 120k articles/day (peak 400/min during breaking events), 2M queries/day, p95 latency 2.5s. Copyright: summarise and cite, never reproduce &gt;90 characters verbatim per source.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Sources licensed for full text or headlines only? Full text for wires, headline+snippet for some publishers — retrieval must respect per-source rights.</li>
+<li>Is recency always king? No: "explain the background" wants older authoritative pieces; intent decides time weighting.</li>
+<li>Languages/regions? English first, editions per region with source allowlists.</li>
+<li>What if sources conflict mid-event? Show the conflict with timestamps; do not average facts.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Streaming ingestion:</strong> Feed pollers/webhooks → Kafka → stream processor doing language ID, near-duplicate detection (SimHash over shingles; wire copy republished by 50 outlets collapses to one canonical with all attributions), entity/event extraction, chunking (headline+lede as one chunk, body in 300-token chunks), embedding, and upsert into a hot index. Budget: publish→searchable p95 ≤45s leaves 15s slack.</p>
+<p><strong>Tiered index:</strong> Hot tier (last 72h, in-memory HNSW + BM25, small: 360k articles ≈ 2.2M chunks) merged at query time with cold tier (archive, disk-based). Freshness is a ranking feature, not a filter: score = relevance × recency decay, decay half-life set by query intent (breaking: 3h; explainer: 90 days; evergreen: none).</p>
+<p><strong>Answer layer:</strong> Retrieve top-40, rerank with time-aware features, cluster by story, generate with per-claim citations including source + timestamp ("Reuters, 14:02"). Developing-story guardrail: if top sources are &lt;30 min old and disagree on key numbers, answer states what is confirmed vs reported. Corrections: retraction events tombstone chunks and purge cached answers citing them within 60s.</p>
+<p><strong>Caching:</strong> Answer cache keyed by normalised query + story cluster version; breaking stories invalidate on new canonical article, TTL 60s during spikes, 15 min otherwise.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Wires/RSS -&gt; Kafka -&gt; dedup(SimHash) -&gt; chunk/embed
+                                          |
+                              +-----------+-----------+
+                              v                       v
+                        [Hot 72h index]        [Cold archive]
+                              +-----------+-----------+
+                                          v
+Query -&gt; retrieve -&gt; recency-decay rerank -&gt; story cluster
+      -&gt; cited answer (source+time)
+Retraction event -&gt; tombstone chunks + purge answer cache</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Ingest rate</td><td>120k/day avg; breaking peak</td><td>1.4/s avg, 6.7/s peak articles</td></tr>
+<tr><td>Embedding load</td><td>120k × 6 chunks × 300 tok = 216M tok/day</td><td>~$4.30/day at $0.02/1M tok — trivial</td></tr>
+<tr><td>Freshness budget</td><td>poll 10s + parse/dedup 5s + embed 3s + index upsert 5s + slack</td><td>p95 ≈ 23s typical, &lt;45s worst</td></tr>
+<tr><td>Query load</td><td>2M/day, peak hour 15%</td><td>83 QPS peak</td></tr>
+<tr><td>Cost/query</td><td>retrieval+rerank $0.001 + LLM 4k in/300 out ~$0.013</td><td>~$0.014; cache hit rate 45% → effective $0.008</td></tr>
+<tr><td>Monthly cost</td><td>60M queries × $0.008 + streaming infra</td><td>~$480k LLM + ~$60k infra</td></tr>
+<tr><td>Dedup value</td><td>38% of wire items are republications</td><td>index and context tokens cut ~1/3; answers cite 3 distinct sources not 12 copies</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Key eval: freshness probe (synthetic article injected, time to answerable), citation timestamp accuracy, conflict-handling test set from historical breaking events, and a "stale answer rate": % answers citing superseded figures after a correction (target &lt;0.5% after 5 min).</p>
+<p>Latency p95: retrieval both tiers 200ms, rerank 250ms, generation streamed, first token &lt;1s.</p>
+<h2 id="decision">Decision</h2>
+<p>Streaming ingestion into a hot/cold tiered index, intent-based recency decay, story clustering with timestamped citations and retraction tombstoning. The quantified core: freshness is cheap (embedding $4/day); the expensive part is generation, controlled by story-versioned caching at 45% hit rate.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Batch index every 15 min:</strong> far simpler, fails the 60s requirement outright; wins for a daily-briefing product.</li>
+<li><strong>Long-context over today's front pages / feed stuffing:</strong> works for top headlines only, no archive, no per-source rights control; wins for a prototype or single-publisher assistant.</li>
+<li><strong>Search-API grounding (Bing/Google grounding):</strong> zero ingestion, but freshness, rights and retraction control are the vendor's; wins to launch in weeks, loses on differentiation and unit cost at 60M queries/mo.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× queries (20M/day): cache hit rate rises (head queries dominate), pre-generate answers for top-500 trending questions every 60s, small-model routing for simple factual queries. 10× sources: dedup and entity resolution become the bottleneck; move to GPU batch embedding and per-language hot indexes. 100×: regional editions with local source mixes, personalisation layer, and rights management per territory — a licensing system with a search engine attached.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: MSK + Flink (Managed Service for Apache Flink), OpenSearch hot/cold, Bedrock generation, ElastiCache answer cache. GCP: Pub/Sub + Dataflow, Vertex AI Search with streaming ingestion, Memorystore. Azure: Event Hubs + Stream Analytics, AI Search, Azure OpenAI. All: multi-AZ hot index because breaking news is exactly when traffic spikes 5–10×.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0003-contract-review-rag-over-2m-legal-documents.html'>&larr; Contract Review RAG Over 2M Legal Documents</a><a class='next' href='0005-multilingual-rag-for-12-indian-languages.html'>Multilingual RAG for 12 Indian Languages &rarr;</a></nav>
+<p>Recency filter instead of decay (background questions get only today's thin coverage); duplicate wire copy crowding out diverse sources; cached answers surviving retractions; timestamps in local time confusing "just now"; quoting beyond licence limits; treating a single unconfirmed report as fact because it is newest.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: A false report spreads, then is corrected.</strong> Tombstone + cache purge, answers during the window show "reported, unconfirmed"; post-correction answers cite the correction explicitly.</p>
+<p><strong>Q: Query about an event from 2019.</strong> Intent classifier sets decay to none; cold tier dominates; hot tier contributes only if genuinely relevant.</p>
+<p><strong>Q: Peak election night, 10× traffic.</strong> Pre-generated trending answers, cache TTL 30s, shed load by serving cached + retrieval-only snippets before failing.</p>
+<p><strong>Q: Two wires report different death tolls.</strong> Present both with attribution and timestamps, note figures are developing; never pick the larger for drama.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: streaming budget maths, dedup, intent-based decay, retractions, rights, cache invalidation by story version. Weak: nightly index with a "recent" filter. Closing: "Stream articles into a 72-hour hot index in under 45 seconds, collapse wire duplicates, rank by relevance times intent-aware recency, and cite every claim with source and timestamp. Freshness costs almost nothing; story-versioned caching controls the generation bill, and retractions tombstone within a minute — speed with a correction path."</p></article><nav class='pager'><a href='0003-contract-review-rag-over-2m-legal-documents.html'>&larr; Contract Review RAG Over 2M Legal Documents</a><a class='next' href='0005-multilingual-rag-for-12-indian-languages.html'>Multilingual RAG for 12 Indian Languages &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

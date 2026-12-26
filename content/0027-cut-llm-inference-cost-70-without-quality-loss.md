@@ -5,81 +5,112 @@ order: 27
 ---
 # Cut LLM Inference Cost 70% Without Quality Loss
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+A B2B SaaS copilot spends **$606k/month** on a frontier model API: 40M requests/month averaging 2,800 input and 450 output tokens. Finance wants a 70% cut (≤$182k/month) within a quarter. Guardrails: audited task success (now 91.2%) drops at most 0.5 points, p95 latency stays <3.5s, top-50 enterprise accounts see no unannounced behaviour change. Two engineers for six weeks; no fine-tuning team.
 
-You are the AI engineering lead facing this situation: **Cut LLM Inference Cost 70% Without Quality Loss**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- Traffic mix? *45% summarise/extract, 30% draft/rewrite, 15% classify/route, 10% hard long-context reasoning.*
+- How much prompt is static? *~1,900 of 2,800 input tokens are system prompt, tool schemas, boilerplate — identical per tenant.*
+- Any asynchronous traffic? *~20% is batch reporting/enrichment with a 6-hour deadline.*
+- Cost of a cheap-slice error? *Extraction errors land in CRM fields; schema-detectable and reversible.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Decompose the bill (input vs output, static vs dynamic) before choosing levers; sequence by savings per engineer-week and reversibility; apply each lever multiplicatively to the *remaining* bill; gate every lever on stratified evals, never the global average.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+Baseline $606k -> context trim -> $522k
+      -> prompt caching (static prefix first) -> $401k
+      -> model routing 60% small + escalation -> $209k
+      -> batch API 20% async -> $188k
+      -> output caps -> ~$180k  (70% cut)
+Gateway: budgets + cache prefix + router + metering
+Golden set gates every lever, per stratum
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### Baseline decomposition
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+```
+Input   40M x 2,800 tok = 112B tok at $3/1M  = $336k/month
+Output  40M x 450 tok   = 18B tok  at $15/1M = $270k/month
+Total $606k; $0.0152/request; $0.0166 per successful task
+```
+
+Output is 14% of tokens but 45% of spend — input-only plans miss half the bill.
+
+### Savings waterfall
+
+| Lever | Mechanism | Bill after | Cumulative cut |
+|---|---|---|---|
+| Baseline | Frontier model for everything | $606k | — |
+| Context trim | Drop stale chunks, compress tool schemas, per-task budgets: input 2,800→2,100 tok | $522k | 14% |
+| Prompt caching | Static prefix 1,600 of 2,100 tok; 70% hit rate; cached tokens at 10% price | $401k | 34% |
+| Model routing | 60% of requests to small model at ~12% of frontier price; 8% of routed escalate, paying twice | $209k | 66% |
+| Batch API | 20% async traffic at 50% discount | $188k | 69% |
+| Output discipline | Per-task max-token caps, structured outputs, stop sequences: output −15% | ~$180k | **70%** |
+
+Check the two big steps. Caching: effective input factor = (500 uncached + 1,600×(0.30 miss + 0.70×0.10 cached price))/2,100 = 1,092/2,100 = 0.52, so input spend falls $252k→$131k. Routing factor = 0.40 stay + 0.60×0.12 small price + 0.60×0.08 escalation = 0.52. The two 0.52s multiply — no single lever gets near 70% alone, and adding percentages would double-count.
+
+### Architecture and quality gates
+
+A gateway owns per-task token budgets, cache-prefix construction (static content first, tenant variables after the cache breakpoint), the router (rules + difficulty classifier), escalation on schema failure, and per-tenant metering. A 5,000-case golden set stratified by task × account tier gates every change; rollout is shadow → 5% → 50% → 100% with automatic rollback if any stratum drops >0.5 points or escalation exceeds 12%. Top-50 accounts (18% of volume) stay pinned to frontier for month one — about $35k/month of foregone routing savings, absorbed because trim and caching apply to them immediately.
+
+**Recommendation:** levers 1–2 in weeks 1–2 (~34% cut, minimal quality risk), routing weeks 3–5, batch/output caps week 6. Landing zone $175–190k; commit to Finance at $190k rather than promising $182k exactly.
+
+## Two alternates, when each wins
+
+- **Distil/fine-tune a small open model for the top-3 tasks.** Wins when one stable task exceeds ~15M requests/month — cost becomes GPU-hours, quality on a narrow task can match frontier. Loses now: no training team, six-week deadline, task mix still shifting monthly.
+- **Self-host a mid-size open model for everything.** Wins at sustained >~60% GPU utilisation or strict data residency. Loses here: peak:mean traffic is 3.5:1, so peak capacity idles at night.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+At 10x (400M requests/month) the waterfall lands near $1.8M/month, but committed-use discounts (20–40%) become the largest lever, the 240M-request small-model slice justifies reserved self-hosted GPUs, and a 1-point routing error is 4M bad tasks, so router quality binds. At 100x you are a model-platform company: capacity planning, multi-provider failover, in-house evals; API list price is the fallback, not the plan.
 
 ## Deployment — AWS / Google Cloud / Azure
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+| Lever | AWS | Google Cloud | Azure |
+|---|---|---|---|
+| Prompt caching | Bedrock prompt caching | Vertex AI context caching | Azure OpenAI prompt caching |
+| Cheap tier | Bedrock small models | Gemini Flash-class on Vertex | Azure OpenAI mini models |
+| Batch | Bedrock batch inference | Vertex batch prediction | Azure OpenAI Batch |
+| Committed capacity | Provisioned Throughput | Vertex provisioned throughput | PTUs |
+| Metering | API Gateway + CloudWatch | Apigee + Cloud Monitoring | APIM + Azure Monitor |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Keep the gateway provider-neutral; prefix layout and router are the assets, endpoints are commodities.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Tenant variables at the top of the prompt destroy cache-prefix sharing; hit rate falls from 70% to single digits.
+- Global-average quality hides a 3-point enterprise-stratum drop; stratify or be surprised.
+- Client retries re-bill full input; idempotency keys and retry budgets belong in the gateway.
+- Ignoring output tokens because they are fewer — at 5x price they are 45% of spend.
+- Tuning the router on the gating eval set inflates the gate; hold out a rotating production sample.
+- Uncapped escalation: a degrading small model quietly re-routes everything to frontier and the bill returns.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Quality drops 1.2 points after routing?** Roll back the router threshold by flag to last green config, segment failures: concentrated in one task → that task leaves the routed slice; spread evenly → move threshold until escalation absorbs the hard tail. The 0.5-point guardrail is a hard gate.
+**Why not just negotiate?** A 25% discount gives $454k, not $182k. Architecture gets 70%; negotiation then applies to the remainder.
+**Stop prompt re-inflation?** Gateway-enforced per-task token budgets plus monthly cost-per-successful-task per team; breaches need an eval-backed exception.
+**Cache hit rate only 40%?** Caching factor becomes (500+1,600×0.64)/2,100 = 0.73; bill lands ~$215k. Audit prefix construction first — variable content creeping above the breakpoint is the usual cause.
+**Report to Finance?** Cost per successful task by segment, volume/mix shown separately so growth is not mistaken for inefficiency.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Bill decomposed input/output, static/dynamic before levers — 20 pts
+- Multiplicative waterfall, escalation double-pay counted — 25 pts
+- Stratified quality gate with rollback trigger — 20 pts
+- Distillation/self-hosting win conditions quantified — 15 pts
+- Caching/routing-specific traps — 20 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"The bill is 45% output tokens and two-thirds static prompt, so we attack structure, not the model: trim context, cache the static prefix at a 70% hit rate, route the easy 60% to a small model with escalation for the hard tail, batch the async fifth, cap outputs. Multiplied through, $606k becomes about $180k — Finance's 70% — each lever gated on a stratified eval with automatic rollback past a half-point quality drop. Distillation and self-hosting win later at stable high volume; today they are slower and riskier than routing."

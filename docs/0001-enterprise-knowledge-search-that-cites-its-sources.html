@@ -73,73 +73,68 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="enterprise-knowledge-search-that-cites-its-sources">Enterprise Knowledge Search That Cites Its Sources</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Enterprise Knowledge Search That Cites Its Sources</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Design search over Confluence, Drive, SharePoint, Slack and tickets for 20,000 employees. Every factual claim must cite a passage the asker is authorised to see; if evidence is weak, say "not found" rather than guess. Constraints: ACLs differ per source and change hourly, p95 answer latency under 4s, corpus 4M documents / 60M chunks, freshness under 15 minutes, no training on employee data.</p>
+<p>Success metric: answer acceptance (thumbs-up or no reformulation within 5 min) ≥70% on answerable queries, with citation precision ≥95% and zero ACL leaks as guardrails.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Read-only or actions too? Read-only v1; actions multiply injection risk.</li>
+<li>Which sources hold the answers employees actually seek? Hypothetical audit: 55% wiki/docs, 25% tickets, 20% chat — so chat indexing can wait.</li>
+<li>Are permission groups mirrored in an IdP? Yes, Okta groups; source ACLs map to group IDs.</li>
+<li>What does "not found" cost vs a wrong answer? Wrong HR/policy answer costs far more; abstention is acceptable at ~15%.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Ingestion:</strong> Source connectors emit change events (webhooks + hourly reconciliation crawl) into Kafka. A normaliser strips boilerplate, extracts title/owner/updated-at/ACL group list, and chunks by heading hierarchy: 512-token chunks, 64-token overlap, parent section retained for context expansion. Near-duplicates collapsed by MinHash (Jaccard &gt;0.85) keeping the newest canonical copy. Chunks are embedded (1,024-dim model) and indexed twice: BM25 inverted index and HNSW vector index, both carrying ACL group IDs as filterable payload.</p>
+<p><strong>Query path:</strong> Query rewrite (expand acronyms from a company glossary, split multi-part questions) → hybrid retrieval: BM25 top-100 + vector top-100, ACL pre-filter applied <em>inside</em> both indexes (post-filtering leaks via counts and starves results) → reciprocal rank fusion → cross-encoder rerank top-30 to top-8 → parent-section expansion capped at 6,000 context tokens → generation with forced citation format <code>[doc_id:chunk_id]</code> per sentence → verifier: each cited span must entail its sentence (small NLI model); unsupported sentences are deleted or the answer abstains. If top rerank score &lt;0.35 (calibrated), return "not found" plus the 3 closest documents.</p>
+<p><strong>ACL safety:</strong> Permission check repeated at citation-render time against live IdP groups, because index ACLs can be up to 15 min stale; a revoked doc renders as "source unavailable", never its title.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Sources -&gt; connectors -&gt; Kafka -&gt; normalise/chunk/embed
+                                      |
+                    +-----------------+-----------------+
+                    v                                   v
+            [BM25 index]                        [HNSW vectors]
+            ACL pre-filter                      ACL pre-filter
+                    +-----------------+-----------------+
+                                      v
+Query -&gt; rewrite -&gt; hybrid top-100+100 -&gt; RRF -&gt; rerank top-8
+      -&gt; generate cited answer -&gt; NLI verifier -&gt; answer
+                                      | unsupported
+                                      v
+                              delete / abstain</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Index size</td><td>60M chunks × 1,024 dims × 1 byte (int8 quantised)</td><td>61 GB vectors; ~180 GB with HNSW graph + BM25</td></tr>
+<tr><td>Embedding backfill</td><td>60M × 512 tok = 30.7B tok at $0.02/1M tok</td><td>~$614 one-off; incremental ~40k docs/day ≈ $6/day</td></tr>
+<tr><td>Query load</td><td>20k staff × 6 queries/day = 120k/day; peak hour 18%</td><td>6 QPS average peak, ~20 QPS burst</td></tr>
+<tr><td>Cost/query</td><td>rerank 30 pairs $0.0004 + LLM 6k in/400 out at $2.50/$10 per 1M</td><td>$0.0004+$0.015+$0.004 ≈ $0.02</td></tr>
+<tr><td>Monthly run cost</td><td>2.6M queries × $0.02 + search cluster + ingestion</td><td>~$52k LLM + ~$18k infra = ~$70k/mo</td></tr>
+<tr><td>Value</td><td>2.6M × 70% accepted × 4 min saved × $60/hr loaded</td><td>~$7.3M/mo gross time value; even at 10% realisation, 10× cost</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Latency budget (p95): rewrite 150ms + hybrid retrieval 250ms + rerank 300ms + generation first token 900ms, full answer streamed by 3.5s. Reranking 30 not 100 is what keeps this inside 4s; measured recall@8 drops only 91%→90% (hypothetical eval).</p>
+<p>Eval set: 800 real queries labelled by doc owners; gate releases on recall@8 ≥88%, citation precision ≥95%, abstention correctness ≥90%, and a red-team ACL suite (500 queries from accounts lacking access; required leaks = 0).</p>
+<h2 id="decision">Decision</h2>
+<p>Ship hybrid retrieval + rerank + entailment-verified citations with abstention. The quantified trade: verification adds 250ms and ~8% abstentions, but citation precision rises 87%→96% in the hypothetical pilot — the difference between a demo employees distrust and a tool policy owners endorse.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Vector-only RAG, no rerank/verifier:</strong> ~40% cheaper per query ($0.012), 1s faster. Wins for a &lt;500-person company with a clean wiki; loses here because exact-match terms (error codes, policy IDs) need BM25 and unverified citations fail the trust requirement.</li>
+<li><strong>Fine-tuned / long-context "stuff the wiki":</strong> impossible at 60M chunks and ACLs cannot be enforced inside weights. Wins only for a static, public corpus under ~2M tokens.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (200k employees, 600M chunks): shard indexes by source/tenant, int8→binary quantisation with rescoring (61GB→~8GB per 60M), cache embeddings of unchanged chunks by content hash, route simple definitional queries to a small model (60% of traffic, cost/query →$0.008). 100× is a multi-tenant SaaS problem: per-tenant index isolation, regional data residency, and ACL filtering becomes the bottleneck — precompute group-bitsets and intersect at shard level rather than per-document checks.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: OpenSearch (BM25 + k-NN) or S3 Vectors, Bedrock embeddings/LLM, MSK, ECS Fargate connectors, IAM Identity Center groups. GCP: Vertex AI Search / AlloyDB pgvector, Pub/Sub, Cloud Run, Workspace ACL sync. Azure: AI Search (hybrid + semantic ranker built in), Azure OpenAI, Event Hubs, Entra ID — Azure wins when SharePoint/Teams dominate because ACLs sync natively.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a class='next' href='0002-support-copilot-deflect-tickets-without-angering-customers.html'>Support Copilot: Deflect Tickets Without Angering Customers &rarr;</a></nav>
+<p>Post-filtering ACLs (leaks existence, empty results); chunking tables/code into prose soup; citing the retrieved chunk that merely shares keywords; stale copies outranking the canonical policy; evaluating only on questions the corpus can answer, hiding abstention failures; logging queries containing secrets into the eval set without redaction.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: A doc is deleted but still cited from cache.</strong> Cache key includes doc version; deletion events purge answer cache entries citing it within 60s, and render-time ACL/existence check is the backstop.</p>
+<p><strong>Q: Two sources contradict (old vs new policy).</strong> Prefer newest owner-verified source, surface the conflict explicitly with both citations and dates; never silently merge.</p>
+<p><strong>Q: Reranker is your latency bottleneck at peak.</strong> Distil it, batch pairs, or rerank top-15 for definitional queries; keep top-30 for multi-hop.</p>
+<p><strong>Q: How do you prove no ACL leak to security?</strong> Adversarial eval accounts, canary documents planted per group queried from outside it, and audit logs joining every citation to the asker's groups at render time.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: ACL pre-filtering, hybrid+rerank, citation verification/abstention, quantified cost/latency, eval gates incl. leak tests. Weak: vector-only diagram, no permissions story, citations as decoration. Closing: "Hybrid retrieval with ACLs inside the index, rerank to eight passages, generate only with entailment-checked citations and abstain below threshold. At 120k queries a day that's ~$70k a month against millions in search time, p95 under four seconds, and zero-leak as a release gate — trust is the product, and citations are how we earn it."</p></article><nav class='pager'><a class='next' href='0002-support-copilot-deflect-tickets-without-angering-customers.html'>Support Copilot: Deflect Tickets Without Angering Customers &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

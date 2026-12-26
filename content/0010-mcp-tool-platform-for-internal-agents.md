@@ -5,81 +5,88 @@ order: 10
 ---
 # MCP Tool Platform for Internal Agents
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Fifteen internal teams are building agents that each re-implement access to Jira, GitHub, Salesforce, data warehouse, HR systems — with inconsistent auth and no audit. Build a Model Context Protocol (MCP) tool platform: one registry of governed tools any agent can discover and call. Hypothetical scale: 120 tools across 25 systems, 40 agent applications, 2M tool calls/day. Constraints: per-user authorisation (agent acts as the user, not a god service account), PII controls, versioning without breaking agents, full audit.
 
-You are the AI engineering lead facing this situation: **MCP Tool Platform for Internal Agents**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Build tools centrally or federate team-owned MCP servers? Federate with central gateway/registry — teams own domain logic.
+- Auth model? OAuth2/OIDC user-delegated tokens; service identity only for scheduled jobs with scoped grants.
+- Read vs write tools? Both; writes need risk tiering and some need human approval.
+- Latency budget? Gateway overhead <50ms p95.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Components:** (1) Registry/catalog: tool manifests (name, JSON Schema input/output, owner, risk tier, data classification, examples, version) with search/discovery API; tools must pass contract tests and security review to publish. (2) Gateway: single MCP endpoint agents connect to; handles authN (agent + user token), authZ (policy engine: user entitlements ∩ agent allowlist ∩ tool risk tier), rate limits, schema validation, PII redaction on outputs, audit logging, and routing to team MCP servers. (3) Runtime standards: SDK/templates for teams (auth propagation, tracing, error taxonomy), local dev mode with mock data.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Risk tiers:** Tier 0 read public-internal; Tier 1 read sensitive (HR, customer PII) — logged, purpose required; Tier 2 write reversible (create ticket, comment) — idempotency key required; Tier 3 write consequential (refund, delete, send external email) — human approval step or dual control, dry-run preview mandatory.
 
-## Model solution outline
+**Versioning:** Semantic versions per tool; gateway routes agents to pinned major version; deprecation windows (90 days) with usage dashboards showing which agents still call old versions. Schema changes validated against recorded traffic replay.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Discovery quality:** Tool descriptions are prompts — lint them (when to use / when not to, examples), embed for semantic search so agents retrieve top-10 relevant tools instead of loading 120 schemas into context (120 × ~250 tok = 30k tokens of tool definitions otherwise).
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Agent apps -> MCP gateway (authN/Z, rate limit, audit)
+                  |
+        tool discovery: retrieve top-10 schemas (of 120)
+                  |
+   +--------------+--------------+--------------+
+   v              v              v              v
+[Jira MCP]   [GitHub MCP]  [Warehouse MCP]  [HR MCP]
+Tier 3 write -> dry-run preview -> human approval -> execute
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Context saving | 120 tools × 250 tok = 30k vs retrieved 10 × 250 = 2.5k | 27.5k tok saved per LLM request that would otherwise load all schemas (not per tool call) |
+| Gateway load | 2M calls/day, peak hour 15% | ~83 RPS avg peak, ~250 RPS burst — small fleet |
+| Latency | AuthZ policy eval 5ms + validation/redaction 10ms + routing | <50ms p95 overhead target |
+| Duplication removed | 15 teams × ~8 overlapping integrations × 3 weeks | ~360 engineer-weeks of repeated work avoided |
+| Audit volume | 2M calls × 1.5KB log | 3GB/day; 13-month retention ≈ 1.2TB before compression |
+| Tool-call success | Target ≥99% gateway, tool-level SLOs per owner | Error taxonomy separates agent misuse vs tool outage |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Eval/governance metrics: % agent traffic via gateway (target >95%, shadow integrations hunted via network logs), tool selection accuracy on a benchmark of 500 tasks, Tier-3 approval override rate, time-to-publish a new tool (target <2 days including review).
 
-## Deployment — AWS / Google Cloud / Azure
+## Decision
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Federated MCP servers behind one governed gateway with user-delegated auth, risk tiers, and semantic tool discovery. Quantified: context savings alone (27.5k tokens per LLM request) help pay for the platform; the real win is one audit/auth surface instead of fifteen.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Alternates
+
+- **Central team builds all tools:** consistent, becomes a bottleneck queue; domain knowledge missing. Wins for <20 tools.
+- **No platform; each agent integrates directly:** fastest first demo, un-auditable sprawl, god-mode service accounts. Wins for a single prototype.
+- **API gateway without MCP semantics:** reuses existing infra but agents lose standard discovery/schema negotiation; wins if tool count is small and agents are few.
+
+## Scaling 10× / 100×
+
+10× (1,200 tools, 20M calls/day): registry search quality and tool-selection accuracy become the hard problems; namespace governance, per-domain gateways federated, policy evaluation cached at edge. 100× (external partners/customers as tool providers): marketplace trust model — signed manifests, sandboxing third-party servers, liability and data-residency tiers; effectively an app store for agent capabilities.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: API Gateway/ALB + ECS gateway, Cognito/IdP federation, Cedar/OPA policies, CloudTrail-style audit to S3. GCP: Apigee/API Gateway, Cloud Run, IAM + OPA, BigQuery audit analytics. Azure: API Management, Container Apps, Entra ID conditional access, Purview. All: mTLS between gateway and tool servers, secrets in KMS, private networking to internal systems. MCP protocol revisions change over time (e.g. the 2026-07-28 revision, Model Context Protocol blog: https://blog.modelcontextprotocol.io/posts/2026-07-28/ ) — verify the current specification revision before building against lifecycle/transport details.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+God-mode service account behind the gateway (authZ theatre); tool descriptions so vague agents pick wrong tools; write tools without idempotency retried into duplicates; PII in tool outputs logged verbatim; breaking schema change shipped as minor version; approval fatigue on Tier 3 (rubber-stamping) — preview must show exact effect.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: A team ships a tool that leaks customer data to agents.** Tier classification review + output redaction + canary queries; gateway can kill-switch a tool version in minutes.
+**Q: Agent loops calling a Tier-2 write 500 times.** Per-agent rate limits + idempotency + anomaly alerts; circuit breaker per tool.
+**Q: User leaves company; scheduled agent still acts as them.** Delegated tokens expire; scheduled jobs use scoped service grants with owner attestation quarterly.
+**Q: Two tools do almost the same thing.** Catalog dedup review, usage data decides canonical; aliases deprecated with migration path.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Discovery exhibit: an agent planning a refund workflow retrieves refund, order-lookup and approval tools — ten schemas, about 2,500 tokens — instead of all 120 tools. Tool-selection accuracy on the 500-task benchmark rises from 81% with full schema stuffing to 93% with retrieval, because irrelevant tools are also distractors; smaller context is simultaneously cheaper and more accurate.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: user-delegated authZ intersection, risk tiers with approval, tool-discovery context maths, versioning/deprecation, audit. Weak: registry wiki page with shared API keys. Closing: "Teams keep owning their MCP servers; one gateway enforces who may call what as whom, tiers write-risk with approvals, redacts and audits everything, and serves agents only the ten tools relevant to the task — saving ~27k context tokens a call. Governance becomes the paved road instead of fifteen one-off integrations."

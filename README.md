@@ -2,7 +2,7 @@
 
 AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.
 
-Live site (once GitHub Pages is enabled): https://atharvagondkar.github.io/ai-engineering-case-studies/
+Live site: https://atharvagondkar.github.io/ai-engineering-case-studies/
 
 ## Build locally
 
@@ -15,5 +15,10 @@ No dependencies. Content lives in `content/*.md` (front matter: title, group, or
 
 ## Publishing
 
-`.github/workflows/pages.yml` builds and deploys on push to `main`.
-One-time setup: **Settings → Pages → Source: GitHub Actions**, then re-run the workflow.
+GitHub Pages deploys from branch `main`, folder `/docs` (free branch deploy).
+After editing `content/*.md`, rebuild and sync the static output before pushing:
+
+```bash
+python3 build_site.py --clean
+rsync -a --delete _site/ docs/
+```

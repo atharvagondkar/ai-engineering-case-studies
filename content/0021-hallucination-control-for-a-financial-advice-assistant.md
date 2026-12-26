@@ -5,81 +5,93 @@ order: 21
 ---
 # Hallucination Control for a Financial Advice Assistant
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Assistant for a retail investing platform: explains products, answers "what is the exit load / expense ratio / tax treatment", helps users understand their portfolio. It must not invent figures, must not give personalised regulated advice unless licensed flow, must show sources and as-of dates. Hypothetical: 800k queries/month, wrong-figure rate target <0.2% of factual claims, regulator-auditable logs, latency p95 <3s.
 
-You are the AI engineering lead facing this situation: **Hallucination Control for a Financial Advice Assistant**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Advice boundary: general education + factual product data in scope; personalised recommendation routed to licensed adviser flow / suitability questionnaire.
+- Source of truth: product master database (fees, NAV, holdings), regulatory circulars, tax rules with effective dates — not web search.
+- User data: portfolio values via authenticated APIs; never estimated by model.
+- Languages/jurisdictions: one jurisdiction v1; tax rules jurisdiction-pinned.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Numbers never come from the model.** Intent router separates: (a) factual product/portfolio queries → structured tools/SQL over product master + user holdings; model narrates returned values with citations to field + as-of timestamp; (b) educational explanations → RAG over approved content library (compliance-reviewed articles, circulars) with passage citations; (c) advice-seeking → boundary response + adviser handoff / suitability flow; (d) calculations (SIP projection, tax estimate) → deterministic calculators with stated assumptions; model explains inputs/outputs, never does arithmetic in prose.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Claim verification:** Post-generation checker extracts numeric/date claims and matches them against tool outputs/retrieved passages; unmatched numbers block or regenerate the response. Dates checked for effective-period validity (tax rule cited must be current for the queried year).
 
-## Model solution outline
+**Uncertainty behaviour:** If retrieval confidence low or sources conflict, answer states what is known, what is not, and where to verify; abstention preferred over plausible invention. Confidence calibrated per intent on labelled eval.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Compliance layer:** Disclaimers by intent (not blanket fine print), audit log per answer (sources, tool outputs, model/prompt versions), content library versioning with compliance sign-off workflow, periodic sampling review by compliance team with authority to disable intents.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+**Personalisation guardrail:** Portfolio-aware explanations allowed ("your fund X has exit load Y"); recommendations ("you should sell X") blocked outside licensed flow; language classifier checks output for recommendation phrasing.
 
-## Alternate solutions
+## Diagram
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+```text
+Query -> intent router
+   +-----------+------------+-------------+-----------+
+   v           v            v             v
+[Factual]  [Education]  [Calculation]  [Advice]
+tools/SQL  approved RAG  deterministic  boundary +
++as-of     +citations    calculator     adviser handoff
+   +-----------+------------+
+               v
+   numeric claim verifier -> match? --no--> block/regen
+```
 
-## Scaling
+## Exhibits and calculations
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Query mix (hypothetical) | Factual 45%, education 30%, calculation 15%, advice-seeking 10% | Tools/RAG/calculator cover 90% deterministically-grounded |
+| Cost/query | Router small model $0.001 + generation 4k tok $0.012 + verifier $0.003 | ~$0.016; 800k/mo ≈ $12.8k/mo |
+| Wrong-figure rate | Baseline pure-LLM (hypothetical eval): 3.8% claims wrong | Tools+verifier: 0.15% — 25× reduction |
+| Verifier catch rate | Numeric claims extracted and matched | 96% of seeded wrong numbers blocked in test |
+| Abstention rate | Low-confidence/conflict cases | 6% of queries; user satisfaction on abstentions 3.9/5 vs 2.1/5 for wrong answers |
+| Latency | Router 150ms + tool 200ms + generation stream + verifier on complete draft for numeric intents | p95 2.6s; verifier adds ~400ms on factual path |
 
-## Deployment — AWS / Google Cloud / Azure
+Eval: 1,200-case golden set (factual with known values, tax-year edge cases, advice-boundary probes, stale-data traps where product master changed); metrics: claim accuracy, citation correctness, boundary compliance (must be 100% on advice probes), abstention appropriateness. Production: sampled human audit 400 answers/week, complaint tagging, regulator-ready evidence pack per release.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Worked example: "What's the exit load on my fund if I redeem today?" → authenticate, holdings tool identifies fund + purchase dates, product master returns exit-load schedule, calculator applies holding period, answer states rate, amount, source fields and date — every number traceable; model contributes only explanation.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Decision
+
+Tools-for-numbers, RAG-for-education, calculators-for-arithmetic, verifier-for-claims, hard advice boundary. Quantified: wrong-figure rate 3.8%→0.15% in hypothetical eval at ~$0.016/query; abstention on 6% is a feature users rate far above confident errors.
+
+## Alternates
+
+- **Pure LLM with disclaimer:** cheap, hallucinated fees/tax rules, regulatory exposure; disclaimer does not cure wrong figures.
+- **RAG over everything incl. product PDFs:** numbers in PDFs go stale, tables misread; wins for education content, loses for master data.
+- **Template-only responses (no generation):** safest, rigid, cannot explain; wins for statements/confirmations, loses for education.
+
+## Scaling 10× / 100×
+
+10× (8M queries/mo, more products/jurisdictions): content library governance and tax-rule versioning per jurisdiction dominate; verifier distilled for cost. 100×: licensed advice at scale with suitability engines, real-time portfolio coaching, multi-country regulation — compliance architecture is the product, model is a component.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Bedrock, OpenSearch content RAG, Aurora product master, Lambda calculators, audit to S3 Object Lock. GCP: Vertex AI, AlloyDB, Cloud Run calculators. Azure: Azure OpenAI, AI Search, Cosmos DB. All: VPC isolation for holdings data, KMS, immutable audit logs, region pinning per jurisdiction.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Model rounding/converting units wrongly (bps vs %); citing last year's tax slab; portfolio values cached stale during market hours without timestamp; recommendation language slipping into education answers; verifier matching numbers that appear coincidentally in sources; disclaimer fatigue hiding material risks.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Product master and factsheet PDF disagree.** Master wins, discrepancy flagged to data ops, answer notes as-of date; never average.
+**Q: User pressures for a stock tip.** Boundary response with educational alternative + adviser route; log probe patterns.
+**Q: Tax rule changed mid-year.** Effective-date logic in calculator; answer states which regime applied and why.
+**Q: Verifier blocks a correct answer (formatting mismatch).** Normalisation layer (₹1.5 lakh = 150,000) and human-audit feedback; block rate monitored as quality metric.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Abstention exhibit: asked about a newly launched fund whose data has not reached the product master, the assistant says the fee data is not yet verified, links the official factsheet, and offers a callback — rather than quoting a similar fund's expense ratio. Logged abstentions become the data-ops queue, so each honest 'not yet' shortens future ones.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: numbers-from-tools, claim verification, advice boundary, effective-date handling, auditability. Weak: RAG + disclaimer. Closing: "The model explains; systems of record supply every number. Factual queries hit tools, education hits approved content, arithmetic hits calculators, and a verifier blocks any numeric claim it cannot trace — with personalised advice routed to the licensed flow. That cuts wrong figures roughly twenty-five-fold and gives compliance an audit trail for every answer."

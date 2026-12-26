@@ -5,81 +5,115 @@ order: 39
 ---
 # Incident Response When the AI Goes Wrong in Production
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+At 09:12 on a Monday, social media screenshots show your banking assistant **inventing a fee waiver policy** and quoting a wrong interest rate. Traffic is 400k conversations/day. Support tickets are spiking; a regulator may ask questions. You are the AI engineering lead. Objective: contain harm within 1 hour, establish scope (how many users got wrong answers, since when), communicate honestly, fix root cause, and prevent recurrence — without shutting down a channel customers depend on. Constraints: answers are probabilistic and personalised; there is no single "bug" to patch; legal/comms must approve external statements.
 
-You are the AI engineering lead facing this situation: **Incident Response When the AI Goes Wrong in Production**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- Is harm ongoing or historical? *Assume ongoing: the behaviour reproduces now.*
+- What changed recently? *Prompt release Friday; retrieval index rebuilt Sunday; provider model version pinned.*
+- Can we identify affected users? *Conversation logs with release ID and retrieved chunks exist (if not, that is finding #1).*
+- Kill-switch options? *Feature flag to safe-mode (FAQ-only + human handoff) exists; full shutdown possible.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Contain first (stop the bleeding), scope second (logs, not vibes), communicate third (users, support, regulator), root-cause fourth, prevent fifth. AI incidents differ from software incidents: failure is statistical, reproduction is fuzzy, and "fixed" needs an eval, not a unit test.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+09:12 screenshots -> declare SEV-2, freeze releases
+      -> reproduce -> safe-mode fee/rate intents only
+      -> scope from logs: sample 600 -> affected estimate
+      -> root cause: draft doc + loose grounding
+      -> fix: purge, allowlist, strict grounding, verifier
+      -> eval gate + shadow 24h -> staged re-enable
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### First hour: containment timeline
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Time | Action | Owner |
+|---|---|---|
+| 09:12–09:25 | Declare incident, severity SEV-2 (financial misinformation, no data breach); freeze releases | Incident commander |
+| 09:25–09:40 | Reproduce with screenshot prompts + variants; check release/index change log | AI eng |
+| 09:40–10:00 | Flip to safe-mode for fee/rate intents: retrieval-grounded template answers + human handoff; other intents stay live | AI eng + product |
+| 10:00–10:15 | Support macro + in-app banner drafted with legal/comms; proactive notice list built from logs | Comms/support |
+
+Safe-mode by intent, not full shutdown: fee/rate questions are ~7% of traffic (28k conversations/day); containing those stops harm while preserving service for the other 93%. If reproduction shows broader hallucination, escalate to full safe-mode — decision point at 10:00 with data.
+
+### Scoping from logs
+
+```
+Conversations since Friday release (72h)      ~1.1M
+Fee/rate intent share 7%                      ~77k
+Sample 600 fee/rate answers, human-judge      wrong-policy rate 11% (hypothetical)
+Estimated affected                            77k x 11% ≈ 8,500 users
+Of those, acted (opened account/paid fee)?    join with product events -> ~640
+Remediation: proactive correction to 8,500; fee refunds/rate honouring
+             review for 640; cost reserve = 640 x avg $38 = ~$24k + ops
+```
+
+Scope numbers drive everything: notification list, regulator disclosure, refund reserve. Sampling with confidence intervals (±2.5 points at n=600) beats asserting precision you do not have.
+
+### Root cause (hypothetical finding)
+
+Sunday's index rebuild ingested a *draft* internal policy document (marked do-not-publish) that described a proposed fee waiver; Friday's prompt change loosened grounding ("be helpful, summarise policy") reducing citation strictness. Neither alone caused it: draft doc + loose grounding + no source-allowlist on the index. Fix stack: (1) purge draft doc, add source allowlist + document classification gate in ingestion; (2) restore strict grounding for regulated intents — answer only from retrieved approved sources, cite, else hand off; (3) add fee/rate adversarial eval set (300 cases incl. this incident) to release gate; (4) numeric-claim verifier: rates/fees in answers must match retrieved source values exactly or the answer is blocked.
+
+Re-enable criteria: eval set pass ≥99% on regulated intents, shadow mode 24h with judge + human sampling showing wrong-policy rate <0.5%, staged re-enable 10%→100% with auto-rollback armed.
+
+**Recommendation:** intent-level safe-mode within the hour, log-based scoping by noon, proactive correction to affected users same day, fix stack shipped through the normal release pipeline (expedited lane), post-incident review within 5 days with eval/ingestion changes as tracked actions.
+
+## Two alternates, when each wins
+
+- **Full shutdown of the assistant.** Wins if harm is unbounded (data leak, discriminatory outputs, safety) or scoping is impossible because logging is absent. Loses here: 400k daily users pushed to phone queues (capacity ~60k/day) creates a second incident.
+- **Silent fix, no proactive notice.** Wins almost never in regulated contexts; it converts a quality incident into a trust/regulatory incident when screenshots surface. Only defensible if scoping proves zero user impact.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Incident load scales with traffic: at 10x, sampling/judging must be automated (judge model + human audit of judge), safe-mode must be pre-built per intent, and notification pipelines must handle 100k+ corrections. The standing investment is observability: per-release logs, retrieved-chunk capture, and intent classification on every conversation — bought before the incident, priceless during it.
 
 ## Deployment — AWS / Google Cloud / Azure
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+| Capability | AWS | Google Cloud | Azure |
+|---|---|---|---|
+| Kill-switch/safe-mode flags | AppConfig | Cloud Deploy/remote config | App Configuration |
+| Log analytics/scoping | Athena on S3 logs | BigQuery | Log Analytics |
+| Alerting | CloudWatch + PagerDuty | Cloud Monitoring | Azure Monitor |
+| Index purge/rebuild | OpenSearch alias swap | Vertex Vector Search | Azure AI Search |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Cloud choice is secondary; pre-built safe-mode, release-tagged logs and a rehearsed rollback are the capabilities that matter.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Debugging in production while harm continues; contain by intent first, investigate second.
+- Declaring "fixed" after one prompt tweak without an eval set containing the failure.
+- Scoping by anecdote (screenshots) instead of log sampling with confidence intervals.
+- Comms minimising before scope is known; first statement must survive later facts.
+- Blaming the model/provider when ingestion/prompt changes were yours.
+- Post-incident actions without owners/dates; recurrence is then scheduled, not prevented.
+- Forgetting adjacent surfaces: same index feeds search, email drafts, agent assist — purge everywhere.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Regulator asks how many customers were misled?** Give the sampled estimate with method and interval, remediation list size, and refund policy — prepared with legal, consistent with user notice.
+**Provider model actually changed behaviour?** Pinned versions and drift-probe evals distinguish your change from theirs; if theirs, rollback path is alternate model/region, and contract discussion follows.
+**Support team overwhelmed?** Safe-mode deflects regulated intents to templates; surge staffing, macro answers, proactive notice reduces inbound contacts measurably.
+**Same failure in another language?** Scope per language; eval set includes translated variants; safe-mode applies per intent×language.
+**When do you re-enable fully?** Against pre-agreed criteria (eval ≥99%, shadow wrong-rate <0.5%, staged rollout), not when pressure peaks.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Containment within the hour, intent-level safe-mode — 25 pts
+- Log-based scoping with sampling maths and remediation sizing — 25 pts
+- Root cause across ingestion+prompt+grounding, not "the model" — 20 pts
+- Re-enable criteria eval-gated — 15 pts
+- Communication honesty and regulator readiness — 15 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"Screenshots at 09:12, incident declared by 09:25, and by 10:00 fee and rate intents are in safe-mode — grounded templates plus human handoff — while the other 93% of traffic stays live. Scoping from release-tagged logs: about 77,000 fee/rate conversations since Friday, an 11% wrong-policy rate in sampled answers, roughly 8,500 affected users and 640 who acted. They get proactive correction today and refunds where due. Root cause was a draft policy document in Sunday's index rebuild plus loosened grounding; fixes are a source allowlist, strict citation for regulated intents, a numeric-claim verifier, and this incident in the release eval gate before re-enable."

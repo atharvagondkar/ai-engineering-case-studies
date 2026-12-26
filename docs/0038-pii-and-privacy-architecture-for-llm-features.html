@@ -73,73 +73,98 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="pii-and-privacy-architecture-for-llm-features">PII and Privacy Architecture for LLM Features</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>PII and Privacy Architecture for LLM Features</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A healthcare-adjacent SaaS (clinic scheduling + patient messaging) wants LLM features: summarise message threads, draft replies, extract intake-form fields. Data includes names, phone numbers, appointment reasons that can reveal conditions. Objective: ship features with <strong>no raw PII sent to third-party model APIs</strong>, HIPAA-aligned controls, auditability per request, and quality within 2 points of the raw-data baseline. Volume 2M messages/month. Constraints: BAA available with one cloud provider but not the preferred model vendor; EU clinics require GDPR data residency; patients can request deletion.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Which PII is actually needed for the task? <em>Summarisation needs clinical content, not names/phones; drafting needs first name only; extraction needs the fields themselves.</em></li>
+<li>Threat model? <em>Vendor retention/training, log leakage, cross-patient leakage via cache/RAG, insider access, deletion non-compliance.</em></li>
+<li>Latency budget for redaction layer? <em>&lt;150ms added p95.</em></li>
+<li>Retention rules? <em>Prompts/responses retained 30 days for abuse review, then deleted; deletion requests honoured in 72h across stores.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Data minimisation by design: classify fields, redact/tokenise before any external call, keep the mapping vault inside our boundary, rehydrate only in our systems. Defence in depth: gateway enforcement (not developer discipline), output scanning, log hygiene, per-tenant isolation, deletion propagation.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Message -&gt; PII detection (regex + NER) -&gt; tokenise
+      [PATIENT_1] placeholders, mapping in per-tenant vault
+      -&gt; privacy gateway (blocks unscanned payloads)
+      -&gt; route by data class: EU/BAA/self-hosted endpoint
+      -&gt; output PII scan -&gt; response (re-hydrate in app)
+Deletion -&gt; crypto-shred vault keys + purge caches/index</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="architecture-exhibit">Architecture exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Layer</th><th>Design</th><th>Key parameter</th></tr></thead><tbody>
+<tr><td>PII detection</td><td>Ensemble: regex/validators (phone, email, IDs) + NER model + context rules</td><td>Recall ≥99% on direct identifiers, audited</td></tr>
+<tr><td>Tokenisation</td><td>Replace PII with typed placeholders <code>[PATIENT_1]</code>, <code>[PHONE_1]</code>; mapping in encrypted vault, per-tenant keys</td><td>Consistent within conversation, unlinkable across</td></tr>
+<tr><td>Gateway</td><td>All model calls via privacy gateway; blocks payloads failing PII scan; enforces region routing</td><td>No direct vendor SDK access from services</td></tr>
+<tr><td>Model routing</td><td>EU data → EU-region endpoint; PHI-adjacent → BAA-covered provider or self-hosted small model</td><td>Policy table by data class</td></tr>
+<tr><td>Output scan</td><td>Check response for PII not in input (hallucinated/leaked), placeholder integrity</td><td>Block + alert on mismatch</td></tr>
+<tr><td>Logging</td><td>Logs store redacted payload + hashes; raw text only in vault with 30-day TTL</td><td>Access logged, break-glass only</td></tr>
+<tr><td>Deletion</td><td>Patient deletion → vault keys destroyed (crypto-shredding), caches/indexes purged, vendor deletion API called</td><td>72h SLA, proof report</td></tr>
+</tbody></table></div>
+<h3 id="detection-quality-and-cost-maths">Detection quality and cost maths</h3>
+<pre><code>Messages            2M/month, avg 450 tokens
+PII density         ~3.2 direct identifiers/message (hypothetical audit)
+Detection ensemble  regex/validators catch structured IDs at ~100% recall;
+                    NER catches names/addresses; combined audited recall
+                    99.2% direct identifiers, precision 96% (over-redaction
+                    costs quality, under-redaction costs compliance)
+Residual risk       0.8% x 3.2 x 2M = ~51k identifiers/month would leak
+                    to vendor if gateway were the only control -&gt;
+                    therefore BAA/region routing still required;
+                    redaction reduces exposure, does not eliminate duty
+Gateway cost        NER inference ~$0.0004/message = $800/month;
+                    added latency p95 ~90ms (parallel regex+NER)
+Quality impact      summarisation with placeholders: -0.8pt vs raw (pilot
+                    assumption); drafting with first-name token: -0.3pt</code></pre>
+<p>The honest conclusion: redaction at 99.2% recall is a risk-reduction layer, not a compliance silver bullet. Architecture therefore combines minimisation (most PII never needed), tokenisation (needed context without identity), and contractual/regional controls (BAA provider for the residual). Anyone selling "redact then send anywhere" is miscounting the tail.</p>
+<p>Quasi-identifiers matter too: rare condition + small town + appointment date can re-identify. Free-text clinical content goes only to BAA-covered/self-hosted models; third-party non-BAA models receive only fully de-identified, aggregated tasks (e.g. template drafting with no patient content). RAG over message history is per-tenant partitioned with ACL-filtered retrieval; embeddings of raw text are treated as PII (they can leak via inversion) and stored in-region, deleted with the patient.</p>
+<p><strong>Recommendation:</strong> privacy gateway + tokenisation vault + data-class routing table; self-hosted small model for extraction (fields are PII by definition), BAA cloud model for summarisation/drafting, non-BAA models only for zero-PII tasks. Gate launch on red-team PII-leak test (seeded identifiers, extraction attempts) and deletion drill.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Self-host everything in our VPC.</strong> Wins when regulators/customers demand zero external processing or volume makes GPU economics work. Loses on model quality for hard summarisation and on operating burden; here it is right for extraction, wrong as a blanket.</li>
+<li><strong>Send raw data to BAA-covered vendor only.</strong> Wins on simplicity and quality where BAA + residency are satisfiable. Loses here because the preferred model vendor lacks a BAA and EU residency splits providers; also concentrates breach impact in vendor logs.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x messages (20M/month) gateway NER must be GPU-batched or distilled; vault lookups need caching with strict TTLs. At 100x, per-region vaults and key management, plus continuous PII-recall auditing on sampled traffic (human-labelled), become standing operations. Detection recall must be re-audited per language — NER quality varies sharply.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>PII detection</td><td>Comprehend Medical/PII + custom</td><td>DLP API + custom NER</td><td>AI Language PII + custom</td></tr>
+<tr><td>Vault/keys</td><td>KMS + DynamoDB, per-tenant keys</td><td>Cloud KMS + Firestore</td><td>Key Vault + Cosmos DB</td></tr>
+<tr><td>BAA model path</td><td>Bedrock (HIPAA-eligible)</td><td>Vertex AI (HIPAA)</td><td>Azure OpenAI (HIPAA)</td></tr>
+<tr><td>Region pinning</td><td>VPC endpoints, SCPs</td><td>VPC-SC, org policies</td><td>Private Link, Azure Policy</td></tr>
+<tr><td>Audit</td><td>CloudTrail + Macie</td><td>Audit Logs + DLP scans</td><td>Monitor + Purview</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Verify current BAA/eligibility per service and region before committing; eligibility lists change.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Redaction recall quoted on synthetic data; real messages have nicknames, typos, concatenated identifiers.</li>
+<li>Placeholders that leak structure: <code>[PATIENT_1]</code> consistent across conversations enables linkage; scope tokens per conversation.</li>
+<li>Logs and traces capturing raw prompts via framework defaults; scrub at the logger, audit with canary PII strings.</li>
+<li>Embeddings treated as anonymous; they are derived personal data for deletion purposes.</li>
+<li>Cache shared across tenants serving another patient's summary fragment.</li>
+<li>Deletion that misses backups, eval sets and fine-tuning corpora; crypto-shredding plus data inventory.</li>
+<li>Developers bypassing the gateway with a direct SDK key; network policy must make bypass impossible.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Patient requests deletion; what exactly happens?</strong> Vault keys for that patient destroyed, message store/index/cache purged, vendor deletion requested, completion report generated; backups expire by rotation with tombstone re-application on restore.</p>
+<p><strong>NER misses a name in a dialect/language?</strong> Recall audited per language; low-recall languages route to BAA/self-hosted path only until detection improves.</p>
+<p><strong>Model outputs a real phone number not in input?</strong> Output scan blocks, incident logged; investigate training-data memorisation vs coincidence; response never reaches user.</p>
+<p><strong>Quality drops more than 2 points with placeholders?</strong> Improve placeholder typing (role/age-band context without identity), or move that task to BAA path with minimised fields.</p>
+<p><strong>Regulator audit tomorrow?</strong> Data-flow diagram, gateway enforcement logs, per-request data-class routing records, deletion drill evidence, vendor BAAs — produced from systems, not assembled by hand.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Minimisation/tokenisation/vault design with data-class routing — 25 pts</li>
+<li>Detection recall maths and residual-risk honesty — 25 pts</li>
+<li>Gateway enforcement, output scan, log hygiene — 20 pts</li>
+<li>Deletion propagation incl. embeddings/backups — 15 pts</li>
+<li>Alternates (self-host, BAA-only) with win conditions — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0037-llm-deployment-canary-shadow-and-rollback-for-prompts-models.html'>&larr; LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</a><a class='next' href='0039-incident-response-when-the-ai-goes-wrong-in-production.html'>Incident Response When the AI Goes Wrong in Production &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Most tasks do not need identity, so we tokenise PII into placeholders, keep the mapping in a per-tenant encrypted vault, and force every model call through a privacy gateway that scans, routes by data class and region, and blocks leaks. Detection recall of 99.2% still leaves a tail, so redaction is paired with BAA-covered or self-hosted models for anything clinical — redaction reduces exposure, it does not replace duty. Logs hold redacted text, embeddings count as personal data, and deletion is crypto-shredding plus purge with a 72-hour proof. Quality cost is under a point; compliance posture is auditable per request."</p></article><nav class='pager'><a href='0037-llm-deployment-canary-shadow-and-rollback-for-prompts-models.html'>&larr; LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</a><a class='next' href='0039-incident-response-when-the-ai-goes-wrong-in-production.html'>Incident Response When the AI Goes Wrong in Production &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#architecture-exhibit'>Architecture exhibit</a><a class='toc-3' href='#detection-quality-and-cost-maths'>Detection quality and cost maths</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -5,81 +5,115 @@ order: 42
 ---
 # FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+A manufacturer wants an internal agent answering questions like "What's the status of Acme's order, and are there open incidents affecting it?" Data lives in a 12-year-old CRM (on-prem, SOAP APIs), an ERP (batch exports, no real-time API), and ITSM (modern REST). Customer names differ across systems ("Acme Corp" / "ACME CORPORATION LTD" / "Acme-Corp (old)"); 14% of ERP orders lack CRM account IDs. Objective: agent answering cross-system questions with citations, ≥90% answer correctness on a judged set, no write actions in v1, deployable in 8 weeks. Users: 600 account/sales-ops staff.
 
-You are the AI engineering lead facing this situation: **FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- Read-only or actions? *Read-only v1; actions (ticket creation) phase 2 with approvals.*
+- Freshness tolerance? *CRM/ITSM minutes; ERP batch is 4-hourly — answers must timestamp ERP data.*
+- Identity resolution ownership? *No MDM system; we build a mapping with steward review.*
+- Access control? *Users see only their accounts/regions; agent must inherit, never widen.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Entity resolution before agent cleverness; tool layer with typed, permission-checked queries per system; retrieval for documents, structured queries for records; answer composition with per-claim citations and data-freshness labels. The agent is the easy part; trustworthy joins are the product.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+CRM (SOAP) --+
+ERP (CSV) ---+-> entity resolution (tax ID/fuzzy/steward)
+ITSM (REST) -+        |
+                      v
+             resolved account IDs + ERP replica (as-of stamp)
+Agent -> typed tools (user permissions) -> cited answer
+Systems disagree -> surface conflict, never pick silently
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### Data reality exhibit (hypothetical profiling, week 1)
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| System | Records | Access | Key problems |
+|---|---|---|---|
+| CRM | 48k accounts | SOAP, 5 req/s limit | Duplicate accounts ~6%, stale contacts |
+| ERP | 1.9M orders | 4-hourly CSV export, 2.1GB | 14% orders missing CRM ID, name variants |
+| ITSM | 320k tickets | REST, OAuth | Account field free-text in 22% of tickets |
+
+### Entity resolution maths
+
+```
+Candidate matching: normalised name + tax ID / domain / postcode blocking
+  48k CRM accounts vs 61k distinct ERP customer strings
+  Deterministic match (tax ID/domain):        71% of ERP volume
+  Fuzzy match (name similarity >=0.92 + postcode): +19% -> 90%
+  Remainder 10%: steward review queue, prioritised by order value
+  Top 500 accounts by revenue = 68% of order value -> resolve first,
+  manually verified, before pilot
+Match precision target >=99% (wrong-account answers are trust killers);
+recall can grow over time, precision cannot be traded for it
+```
+
+### Agent architecture
+
+- **Tools, not text-to-SQL free-for-all:** typed functions (`get_account`, `list_orders(account_id, status)`, `list_incidents(account_id)`) with server-side permission checks using the *user's* identity, parameter validation, and result caps. The model chooses tools; it never sees raw database credentials or unfiltered tables.
+- **ERP replica:** 4-hourly export loaded into a queryable replica with load timestamp; answers state "ERP data as of 06:00". Attempting real-time ERP integration in 8 weeks is how FDE projects die.
+- **Answer grounding:** every factual claim cites system + record ID + timestamp; if systems disagree (CRM says shipped, ERP says pending), the agent surfaces the conflict instead of picking one silently.
+- **Eval:** 400 judged cross-system questions built with sales-ops (including trap questions: duplicate accounts, missing IDs, stale ERP); gate ≥90% correct, 100% citation presence, zero permission leaks in adversarial tests (user asks about another region's account).
+
+Pilot: 40 sales-ops users, top-500 accounts fully resolved; success = correctness ≥90%, median answer time vs manual baseline (assumed 9 min → <1 min), weekly active usage ≥60% of pilot group.
+
+**Recommendation:** weeks 1–2 profiling + entity resolution for top accounts, weeks 3–5 tool layer + agent + eval, weeks 6–8 pilot and steward workflow for the long tail. Sell phase 2 (actions, real-time ERP) only after read-only trust is earned.
+
+## Two alternates, when each wins
+
+- **Build an MDM/data platform first, agent later.** Wins when the enterprise will fund a multi-quarter data programme and many consumers need clean entities. Loses here: 8-week deadline, and the agent pilot itself reveals which entities matter.
+- **RAG over exported documents only** (dump CRM/ERP/ITSM exports into a vector store). Wins for unstructured knowledge. Loses for structured status questions: embeddings cannot reliably join orders to accounts, respect permissions, or state freshness — it will confidently answer with another Acme's orders.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Accounts 48k→500k: entity resolution becomes a standing pipeline with steward SLAs; tool rate limits (CRM SOAP 5 req/s) force caching/replica for CRM too. Users 600→10k: per-user permission checks must be indexed, not per-query scans. The pattern that scales is typed tools + resolved IDs; prompt tricks do not.
 
 ## Deployment — AWS / Google Cloud / Azure
 
 | Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+|---|---|---|---|
+| ERP replica | S3 + Athena/RDS | BigQuery/Cloud SQL | Data Lake + Synapse/SQL |
+| Tool services | ECS/Lambda in VPC | Cloud Run | Container Apps |
+| Agent/model | Bedrock | Vertex AI | Azure OpenAI |
+| Identity | IAM Identity Center + app ACLs | Cloud Identity + IAM | Entra ID + app roles |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Keep tool services inside the customer network boundary near legacy systems; only model calls cross to the cloud endpoint.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Demoing on clean top-10 accounts, then discovering the long tail in production.
+- Fuzzy matching tuned for recall; one wrong-account answer destroys trust programme-wide.
+- Agent inheriting a service account's god-mode access instead of the user's permissions.
+- Hiding ERP staleness; users act on 4-hour-old order status believing it is live.
+- Text-to-SQL against production legacy DBs: performance, security and correctness roulette.
+- No steward owner for match queue after FDE leaves; resolution quality decays.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Two Acme accounts, agent picks wrong one?** Disambiguation UX: when match confidence is split, agent asks which Acme (shows city/tax ID suffix) rather than guessing; log as resolution feedback.
+**ERP export fails one night?** Replica timestamp ages; answers banner "ERP data 11h old", ops alert; never silently serve stale as fresh.
+**User asks agent to update CRM?** Out of scope v1; agent drafts the update for human entry, logs demand as phase-2 evidence.
+**Correctness 84% at pilot gate?** Error-slice by cause (resolution vs tool vs reasoning); usually resolution dominates — invest there, delay expansion, keep pilot cohort.
+**Security review demands data-flow diagram?** Produced from architecture: user identity → tool layer → systems; model sees only tool results for that user, logged per query.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Entity resolution quantified, precision-first — 25 pts
+- Typed permission-checked tools, user-identity inheritance — 20 pts
+- Freshness/conflict surfacing in answers — 15 pts
+- Eval with trap questions and permission tests — 20 pts
+- Phasing: read-only trust before actions — 20 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"The agent is the easy part; trustworthy joins are the product. Profiling shows 14% of ERP orders lack CRM IDs and names differ across all three systems, so weeks one and two build entity resolution — deterministic matches cover 71% of volume, fuzzy matching to 90%, stewards verify the top 500 accounts that carry 68% of order value, precision held at 99%. The agent calls typed, permission-checked tools under the user's own identity, cites system, record and timestamp for every claim, and labels ERP data with its batch time. Pilot gates at 90% judged correctness and zero permission leaks. Actions come in phase two, after read-only trust is earned."

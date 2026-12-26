@@ -5,81 +5,114 @@ order: 41
 ---
 # FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+You are the forward deployed engineer at a mid-size insurer. The COO says: "Add AI to our claims workflow — board demo in **6 weeks**, renewal depends on it." No scope, no metric. Discovery access: claims ops lead, 2 adjusters, read-only data warehouse. Known facts: 18,000 claims/month, average handling time 11 days, adjuster cost $46/hr loaded, customer complaints centre on silence during assessment. Objective: convert a vague ask into a scoped, measurable deployment that demos honestly at week 6 and survives contact with production after.
 
-You are the AI engineering lead facing this situation: **FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- Where do adjuster hours actually go? *To measure in week 1: shadowing + warehouse timestamps. Assumption to test: document chasing and status updates dominate, not assessment judgement.*
+- What must never be automated? *Coverage denial decisions and payment release — human-owned, regulator-sensitive.*
+- What data can we touch? *Claims documents, emails, policy system read APIs; no training on customer data.*
+- What does the board need to see? *A working slice on real (anonymised) claims with measured impact, not a mockup.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Week 1 discovery with numbers, week 2 scope decision with the COO using an opportunity sizing exhibit, weeks 3–5 build one narrow slice end-to-end, week 6 demo + rollout plan. The FDE skill is refusing to build "AI for claims" and instead selling a specific workflow with a metric, while keeping the sponsor's board moment intact.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+Claims 18k/mo -> week-1 measurement (80 min/claim)
+      -> target slice: intake + status updates (25 min)
+      -> v1: classify/extract docs, draft updates,
+             evidence summary (adjuster approves)
+      -> pilot 12 adjusters vs control, minutes/claim
+      -> board demo week 6: pilot metrics, guardrails
+Out of scope: coverage decisions, payments, autonomous chat
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### Opportunity sizing (hypothetical, from week-1 measurement)
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Workflow step | Adjuster min/claim | Volume driver | Automation potential | Risk |
+|---|---|---|---|---|
+| Document intake/classification | 14 | 5.2 docs/claim | High — classify, extract, chase missing | Low |
+| Status updates to customers | 11 | 3.1 contacts/claim | High — drafted, adjuster-approved | Low |
+| Coverage assessment | 38 | Judgement | Assist only — summarise evidence | High |
+| Reserve/payment processing | 17 | System work | Medium — pre-fill, human release | Medium |
+| **Total** | **80 min** | 18,000 claims/mo | | |
+
+```
+Adjuster capacity   18,000 claims x 80 min = 24,000 hrs/month
+                    at $46/hr = $1.10M/month handling cost
+Target slice        intake + status updates = 25 min/claim
+                    automate/deflect 60% -> save 15 min/claim
+                    = 4,500 hrs/month = $207k/month capacity value
+Cycle time          document-chasing delays add ~3.5 days of the 11;
+                    same-day missing-doc requests cut ~2 days
+```
+
+### Scoped v1 (weeks 3–5)
+
+1. **Intake copilot:** classify incoming documents (accuracy target ≥95% on 8 doc types), extract key fields, auto-generate missing-document request drafts. Adjuster approves sends in v1.
+2. **Status-update drafting:** from claim timeline, draft customer update in approved tone; adjuster edits/sends. Measure edit distance and send rate.
+3. **Evidence summary for assessment:** one-page claim summary with citations to documents — assistive only, no recommendation on coverage.
+
+Explicitly out of scope for v1: coverage decisions, payment, customer-facing autonomous chat. Each in-scope item has an eval: classification accuracy on 1,000 labelled docs, extraction field accuracy ≥98% for amounts/dates, draft acceptance rate ≥60% with minor edits, handling-time delta on pilot team vs control.
+
+Pilot design: 12 adjusters (one team, ~1,200 claims/month) vs matched control team, 3 weeks, primary metric minutes/claim from system timestamps, guardrails complaint rate and reopen rate. Demo at week 6 shows pilot metrics, not cherry-picked examples: "15 minutes saved per claim on intake+updates, 2 days cycle-time reduction on pilot cohort, denial decisions untouched."
+
+**Recommendation to COO (week 2):** approve the narrow slice with the sizing exhibit; board story is capacity + cycle time with guardrails, expansion path to assessment assistance in phase 2 contingent on pilot gates.
+
+## Two alternates, when each wins
+
+- **Customer-facing claims chatbot first.** Wins if contact-centre cost is the burning platform and intents are simple (status, document upload). Loses here: root cause is internal document chasing; a chatbot over a slow back office answers "still processing" faster, and board demo risk is high.
+- **Full assessment automation.** Wins only with years of labelled outcomes, regulator engagement, and tolerance for denial-error risk. Loses catastrophically as a 6-week v1: unmeasurable, unapprovable, and one wrong denial in the demo ends the renewal.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Pilot 12 adjusters → 180 adjusters: intake classification scales with document volume (93,600 docs/month; extraction cost ~$0.04/doc ≈ $3.7k/month), but adjuster trust and exception queues scale with people — train team leads, publish accuracy by doc type, keep approval step until acceptance >80% for 4 straight weeks. Phase 2 (assessment evidence, reserve pre-fill) reuses intake extractions; do not rebuild.
 
 ## Deployment — AWS / Google Cloud / Azure
 
 | Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+|---|---|---|---|
+| Document AI | Textract + Bedrock | Document AI + Vertex AI | Document Intelligence + Azure OpenAI |
+| Workflow | Step Functions | Workflows | Durable Functions |
+| Integration | PrivateLink to claims system | VPC-SC/interconnect | ExpressRoute |
+| Eval/logging | S3 + Athena, CloudWatch | BigQuery, Cloud Monitoring | Log Analytics |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Deploy inside the customer's cloud boundary from day one; FDE prototypes that live on vendor laptops die in security review.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Accepting the vague ask and building a demo that cannot become production.
+- Automating the highest-risk step (denials) because it demos dramatically.
+- Measuring demo applause instead of minutes/claim against a control team.
+- Skipping adjuster shadowing; the workflow in the SOP is not the workflow in reality.
+- Promising board numbers before week-1 measurement; sizing exhibit must carry assumption labels.
+- No named customer owner for eval data and approval queues after you leave.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**COO insists on the chatbot for the board?** Show sizing: chatbot deflects contacts but cycle time and adjuster minutes do not move; offer status-drafting demo with real metrics plus a chatbot roadmap phase. Trade demo theatre for renewal substance.
+**Adjusters resist, fearing replacement?** Pilot volunteers, approval step retained, savings framed as backlog/cycle-time, publish acceptance metrics with adjuster feedback loop into prompts.
+**Classification accuracy 88%, below 95% target?** Narrow doc types to top 5 (82% of volume), human review queue for low confidence, re-measure; scope cut beats quality fudge.
+**Data access delayed by security?** Week-1 fallback: anonymised sample extracts + synthetic docs for build, contract clause for pilot data; escalate via sponsor with demo-date impact stated plainly.
+**Board asks ROI?** $207k/month capacity value at full rollout vs build/run cost; pilot-measured minutes, not vendor benchmarks.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Vague ask converted to scoped slice with sizing exhibit — 25 pts
+- Risk boundary: denials/payments human-owned — 20 pts
+- Pilot vs control with minutes/claim primary metric — 20 pts
+- Demo honesty: measured pilot metrics — 15 pts
+- Stakeholder handling (COO, adjusters, security) — 20 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"'Add AI to claims' is not a scope, so week one measures where adjuster time goes: 80 minutes a claim, of which intake and status updates are 25 minutes and low-risk. Automating 60% of that slice saves about 15 minutes a claim — $207k a month in capacity at full rollout — and cuts two days of document-chasing from an 11-day cycle. V1 is intake classification, missing-document drafts, status-update drafting and evidence summaries, all adjuster-approved; coverage denials stay human. Twelve adjusters pilot against a control team, and the board sees measured minutes saved, not a mockup. That is a demo that renews."

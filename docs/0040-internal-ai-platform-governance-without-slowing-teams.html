@@ -73,73 +73,98 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="internal-ai-platform-governance-without-slowing-teams">Internal AI Platform: Governance Without Slowing Teams</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Internal AI Platform: Governance Without Slowing Teams</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A 15,000-employee company has <strong>47 teams</strong> building LLM features. Each team picks its own vendor, prompts live in code, nobody can answer "what AI is customer-facing, what data does it touch, what does it cost?" Two near-misses: a team nearly shipped PII to a non-approved vendor; another's agent had write access to production CRM. Objective: a platform + governance model that makes the safe path the fast path — teams ship in days, risk is visible and controlled, spend is attributable. Constraints: platform team of 5; product teams will route around anything slow; regulated business units need stricter controls than internal tools.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Risk tiers? <em>Internal productivity / customer-facing read-only / customer-facing with actions / regulated decisions.</em></li>
+<li>Current spend and sprawl? <em>Assumed $410k/month across 9 vendors, 30% unattributed.</em></li>
+<li>What must never happen? <em>PII to non-approved vendors, agents with unscoped write access, unlogged customer-facing AI.</em></li>
+<li>Team skill spread? <em>Most teams are product engineers, not ML specialists.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Paved-road platform (gateway, eval, observability, guardrails as defaults) + risk-tiered governance (light for internal, strict for regulated) + automated policy enforcement in the gateway/CI, not review boards. Governance that requires meetings loses to deadlines; governance encoded in defaults wins.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>47 teams -&gt; model gateway (allowlist/PII/budgets)
+      -&gt; prompt/release registry + eval harness (CI gates)
+      -&gt; observability: cost/quality/latency per team
+      -&gt; agent tool registry (scoped write approvals)
+Risk tiers 0-3 set controls + time-to-ship
+Egress policy: gateway is only path to vendors</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="platform-exhibit">Platform exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Component</th><th>What teams get</th><th>Governance embedded</th></tr></thead><tbody>
+<tr><td>Model gateway</td><td>One API, all approved models/vendors, routing, caching</td><td>Vendor allowlist, PII scan, region pinning, per-team budgets/rate limits</td></tr>
+<tr><td>Prompt/release registry</td><td>Versioned prompts, eval gates, canary/rollback</td><td>No unversioned customer-facing change</td></tr>
+<tr><td>Eval harness</td><td>Golden-set templates, judge models, CI integration</td><td>Tier-based minimum eval bar</td></tr>
+<tr><td>Observability</td><td>Per-team cost/quality/latency dashboards, trace logging</td><td>Attribution; audit trail by default</td></tr>
+<tr><td>Agent tool registry</td><td>Approved tools with scoped permissions, sandboxing</td><td>Write actions need approval tier + human-in-loop option</td></tr>
+<tr><td>Data connectors</td><td>RAG ingestion with ACL propagation</td><td>Classification labels enforced at retrieval</td></tr>
+</tbody></table></div>
+<h3 id="risk-tiered-controls">Risk-tiered controls</h3>
+<div class='table-wrap'><table><thead><tr><th>Tier</th><th>Example</th><th>Requirements</th><th>Time to ship</th></tr></thead><tbody>
+<tr><td>0 Internal</td><td>Meeting summariser</td><td>Gateway use, cost centre</td><td>Same day</td></tr>
+<tr><td>1 Customer read-only</td><td>Help-centre answers</td><td>Eval gate, logging, content review</td><td>~1 week</td></tr>
+<tr><td>2 Customer actions</td><td>Agent updates CRM</td><td>Tool scoping, human approval for irreversible actions, red-team</td><td>2–4 weeks</td></tr>
+<tr><td>3 Regulated</td><td>Credit/claims decisions</td><td>Model risk review, bias testing, audit pack, named owner</td><td>6–12 weeks</td></tr>
+</tbody></table></div>
+<p>Tier is determined by a 10-question classifier in the intake form (data sensitivity, customer exposure, action reversibility, decision impact), self-declared but verified by gateway telemetry: if a tier-0 app starts sending customer PII patterns, the gateway flags reclassification automatically.</p>
+<h3 id="economics">Economics</h3>
+<pre><code>Platform cost     5 engineers + infra ~$95k/month fully loaded
+Spend visibility  $410k/month AI spend; gateway caching/routing saves
+                  assumed 18% = $74k/month; unattributed 30% -&gt; &lt;2%
+Duplication       47 teams x ~3 weeks saved each on auth/eval/logging
+                  plumbing = ~2.7 engineer-years/year returned
+Risk             2 near-misses/quarter at current sprawl; one PII
+                  incident costed at $500k+ (notification, remediation)
+Payback           spend savings cover most of platform cost;
+                  risk reduction is the real return</code></pre>
+<p>Adoption strategy matters more than architecture: migrate the 10 highest-spend teams first with hands-on help, publish their before/after (cost, ship time), make gateway the only network path to model vendors (egress policy), and grandfather existing apps with a 90-day migration window. A platform teams must use but hate will be shadow-IT'd; measure developer satisfaction and time-to-first-call (target &lt;1 hour) as platform KPIs.</p>
+<p><strong>Recommendation:</strong> gateway + registry + observability in quarter 1, eval harness + tool registry in quarter 2; tiered governance encoded in gateway/CI; adoption via migration help and egress enforcement, in that order.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Central AI team builds everything.</strong> Wins in small companies or when AI is the core product. Loses at 47 teams: queue becomes the bottleneck, domain knowledge sits with product teams, shadow AI flourishes.</li>
+<li><strong>Pure guidelines, no platform</strong> (policy docs + review board). Wins when AI use is minimal and low-risk. Loses here: unenforceable, invisible spend, and the two near-misses already proved guidelines do not stop PII egress.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x teams, platform becomes product: self-service onboarding, paved-road templates per use-case archetype (RAG, extraction, agent), policy-as-code with simulation before enforcement. Governance scales by automation (continuous compliance checks on live telemetry) rather than headcount; human review concentrates on tier-3 and on policy design itself.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Gateway</td><td>API Gateway + Bedrock</td><td>Apigee + Vertex AI</td><td>APIM + Azure OpenAI</td></tr>
+<tr><td>Policy enforcement</td><td>SCPs, IAM, VPC egress controls</td><td>Org policies, VPC-SC</td><td>Azure Policy, Private Link</td></tr>
+<tr><td>Observability</td><td>CloudWatch, Cost Explorer tags</td><td>Cloud Monitoring, billing export</td><td>Azure Monitor, Cost Management</td></tr>
+<tr><td>Eval/registry</td><td>SageMaker Model Registry + custom</td><td>Vertex Model Registry</td><td>AI Foundry + ML registry</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Multi-cloud reality: gateway abstracts vendors; identity (SSO/SCIM) and cost attribution must span clouds from day one.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Review board as the control: slow, bypassed, and blind to runtime behaviour.</li>
+<li>Platform built for the platform team's elegance, not teams' time-to-first-call.</li>
+<li>One-size governance: tier-0 internal tools strangled, tier-3 under-controlled.</li>
+<li>Budgets without alerts: teams discover overspend at month-end; soft alerts at 50/80/100%.</li>
+<li>Agent write-access granted by default in tool registry; scope per action, expire grants.</li>
+<li>Eval bar set once and never raised as models/traffic change.</li>
+<li>Success measured by platform features shipped, not team adoption and incidents avoided.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Team refuses to migrate, deadline pressure?</strong> 90-day window, migration pairing offered, then egress policy ends direct vendor access. Executive sponsor owns exceptions, time-boxed and logged.</p>
+<p><strong>Gateway becomes bottleneck/SPOF?</strong> Multi-AZ, stateless, cached config; SLO 99.95% with error budget; direct-vendor break-glass path alarmed and audited.</p>
+<p><strong>How do you classify a borderline app?</strong> Classifier plus telemetry verification; when in doubt tier up for customer-facing, with a fast appeal path measured in days.</p>
+<p><strong>Regulated unit wants its own stack?</strong> Allowed if it meets the same control evidence (logging, eval, egress) via federation; governance is about evidence, not uniformity.</p>
+<p><strong>Prove platform value to CFO?</strong> Spend attribution, unit-cost trend per team, duplication hours returned, incident/near-miss rate — quarterly, against pre-platform baseline.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Paved-road platform with governance in defaults — 25 pts</li>
+<li>Risk tiers with differentiated controls and ship times — 20 pts</li>
+<li>Economics: platform cost vs savings/duplication/risk — 20 pts</li>
+<li>Adoption strategy and anti-shadow-IT enforcement — 20 pts</li>
+<li>Telemetry-verified classification, not self-declaration alone — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0039-incident-response-when-the-ai-goes-wrong-in-production.html'>&larr; Incident Response When the AI Goes Wrong in Production</a><a class='next' href='0041-fde-add-ai-to-our-claims-workflow-vague-ask-hard-deadline.html'>FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Forty-seven teams, nine vendors, $410k a month with 30% unattributed and two near-misses — guidelines will not fix that, and a central team becomes the queue. We build a paved road: one gateway with vendor allowlists, PII scanning and budgets built in; versioned prompts with eval gates; observability and cost attribution by default. Governance is risk-tiered — internal tools ship same-day, regulated decisions get model-risk review — and enforced by the gateway and CI, not meetings. Migrate the top-spend teams first, then close direct vendor egress. Caching and routing savings cover most of the platform cost, duplication and risk reduction close the gap; the real return is that the safe path is the fast path."</p></article><nav class='pager'><a href='0039-incident-response-when-the-ai-goes-wrong-in-production.html'>&larr; Incident Response When the AI Goes Wrong in Production</a><a class='next' href='0041-fde-add-ai-to-our-claims-workflow-vague-ask-hard-deadline.html'>FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#platform-exhibit'>Platform exhibit</a><a class='toc-3' href='#risk-tiered-controls'>Risk-tiered controls</a><a class='toc-3' href='#economics'>Economics</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

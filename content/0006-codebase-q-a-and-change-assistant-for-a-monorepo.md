@@ -5,81 +5,90 @@ order: 6
 ---
 # Codebase Q&A and Change Assistant for a Monorepo
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+A 40M-line monorepo (12 languages, 8,000 engineers) needs: "where is retry logic for payments?", "what breaks if I change this proto field?", and assisted changes (rename an API across callers, add a field end-to-end) delivered as reviewable PRs. Constraints: answers cite file:line at a specific commit, index freshness <5 min after merge, repo-level permissions, generated changes must pass existing CI and never auto-merge.
 
-You are the AI engineering lead facing this situation: **Codebase Q&A and Change Assistant for a Monorepo**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Q&A only or edits? Both, but edits are PRs with tests, not direct commits.
+- Build graph available? Yes (Bazel-style targets) — dependency edges are gold for impact analysis.
+- Generated/vendored code share? ~25% of lines; exclude from retrieval or label clearly.
+- Latency: Q&A p95 <6s; change tasks async, minutes acceptable.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Indexing:** Tree-sitter/AST parsing per language into symbols (functions, classes, types) with signatures, docstrings, call-graph and import edges, plus git blame/ownership (CODEOWNERS) and recent-change signals. Chunks are symbol-sized (not fixed tokens), embedded with a code embedding model, plus BM25 over identifiers (exact symbol names matter), plus a graph store for caller/callee traversal. Incremental: merge webhook → reparse changed files only, update symbols/edges, tombstone deleted symbols; commit SHA stamped on every chunk.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Q&A path:** Query classification (locate / explain / impact / how-to). Locate: hybrid retrieval + rerank, answer with file:line citations. Explain: retrieve symbol + callees 1 hop + tests. Impact: graph traversal from the symbol (callers, proto consumers, build targets) summarised by owner team — retrieval alone cannot answer "what breaks".
 
-## Model solution outline
+**Change path:** Agent loop in a sandboxed checkout: plan → edit via AST-aware tools (rename symbol, add field) plus text edits → run targeted tests (affected targets from build graph) → lint/typecheck → open PR with summary, test evidence, and reviewers from CODEOWNERS. Hard caps: ≤50 files, ≤2,000 lines changed, no edits to auth/crypto paths without human co-author flag.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+## Diagram
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+```text
+Merge webhook -> AST parse changed files -> symbols/edges
+                              |
+              +---------------+---------------+
+              v               v               v
+        [BM25 identifiers] [Code vectors] [Call graph]
+              +---------------+---------------+
+                              v
+Query -> locate/explain/impact -> file:line citations
+Change -> sandbox edit -> targeted tests -> PR (no auto-merge)
+```
 
-## Alternate solutions
+## Exhibits and calculations
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Symbols | 40M lines, avg symbol 25 lines, excl. generated | ~1.2M symbols |
+| Index size | 1.2M × 1,024B int8 + graph edges ~18M | ~1.2GB vectors, ~2GB graph — fits one large node, shard for HA |
+| Embedding backfill | 1.2M symbols × 220 tok = 264M tok | ~$5.30 at $0.02/1M tok |
+| Freshness | 300 merges/day, avg 14 files each | reparse 4,200 files/day; webhook→indexed p95 ~90s |
+| Q&A cost | 8k context tokens, mid model | ~$0.03/query; 60k queries/mo = $1.8k |
+| Change task cost | ~25 agent steps × 12k tok, frontier model | ~$1.20/task; 3k tasks/mo = $3.6k |
+| Value | Q&A saves 12 min × 60k × $75/hr; PRs save 2 hrs × 40% accepted × 3k | ~$900k + $180k/mo gross |
 
-## Scaling
+Eval: 600 questions with known file:line answers (locate recall@5 target ≥85%), 200 impact questions scored against actual PR blast radius, change tasks scored by CI pass + reviewer acceptance (target ≥40% merged with minor edits). Staleness test: question about code merged 10 min ago must cite new lines.
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Latency: retrieval 300ms, graph hop 150ms, generation streamed; first useful token <2s.
 
-## Deployment — AWS / Google Cloud / Azure
+## Decision
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Symbol-level hybrid index + code graph + sandboxed PR agent. Quantified: the graph is what separates this from generic RAG — hypothetical impact-question accuracy 78% with graph traversal vs 41% retrieval-only — at trivial index cost (~4GB) because symbols, not lines, are the unit.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Alternates
+
+- **Fixed-token chunk RAG over raw files:** quick to build, breaks functions mid-body, no impact analysis, stale line numbers. Wins for a single small repo (<200k lines).
+- **Long-context: stuff relevant directory:** works when the engineer already knows where to look — precisely what they don't. Wins inside an IDE for the open file's neighbourhood.
+- **Fine-tune on the codebase:** memorises stale code, no citations, permissions impossible. Never wins for Q&A; may help autocomplete style.
+
+## Scaling 10× / 100×
+
+10× (400M lines, many repos): per-repo shards with federated query, symbol graph becomes a distributed service, embedding refresh prioritised by hot files (changed recently / queried often). 100× is a code-intelligence platform: cross-repo API usage graphs, security taint tracking, and change agents running fleet-wide migrations (e.g., library upgrade across 10k services) with per-service PRs and rollout waves.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: OpenSearch + Neptune graph, Bedrock, CodeBuild sandboxes, EKS agent runners. GCP: Vertex AI, Spanner Graph / AlloyDB, Cloud Build. Azure: AI Search, Cosmos DB Gremlin, Azure DevOps pipelines. Wherever: code never leaves the VPC, sandbox egress denied, secrets scanning on generated PRs, audit log per query (code access is sensitive).
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Citing line numbers from a stale commit; retrieving generated code as if hand-written; identifier search failing because embeddings blur `retryPayment` vs `retryPayout`; agent edits that pass tests by weakening assertions; impact answers missing config/proto consumers outside the call graph; permission leak across restricted directories (security, M&A).
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Monorepo has 12 languages, some without parsers.** Fallback to ctags/regex symbol extraction; coverage metric per language published; Q&A quality gated per language.
+**Q: Agent PR passes CI but is subtly wrong.** Reviewer remains accountable; PR template forces test evidence and risk notes; acceptance rate tracked per task type, risky types disabled if acceptance <20%.
+**Q: "Why was this code written?"** Retrieve linked PRs/commits/issues alongside code; answer distinguishes code fact from commit-message claim.
+**Q: Rename touches 400 callers.** Exceeds cap → split into mechanical codemod PRs by owner team, agent coordinates; never one mega-PR.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Freshness exhibit: a symbol renamed in a merge at 10:00 is answerable under its new name by about 10:02, while questions pinned to last week's commit still cite the old location. Commit-stamped chunks make both answers correct simultaneously, which matters during migrations when engineers compare old and new APIs side by side in the same conversation.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: symbol chunking, graph for impact, commit-stamped citations, sandboxed PRs with caps, acceptance-rate eval. Weak: embed-the-repo RAG. Closing: "Index symbols, not text chunks; keep the call and build graph beside the vectors; answer locate questions with file-and-line citations at a named commit, impact questions by graph traversal, and changes as capped, CI-verified PRs. The index is only a few gigabytes — the value is engineers trusting the citation enough to act on it."

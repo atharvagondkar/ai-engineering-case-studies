@@ -5,81 +5,82 @@ order: 7
 ---
 # Ask Questions Over 10,000 Spreadsheets and Tables
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Finance/ops teams hold 10,000 spreadsheets (plus warehouse tables) and ask: "total Q3 travel spend by department vs budget", "which SKUs had margin below 10% in March?" Answers must show the computation, not just a number. Constraints: sheets are messy (merged cells, title rows, units in headers, multiple tables per sheet, formulas vs values), permissions per file, numbers must be exact — an LLM doing arithmetic over pasted rows is unacceptable.
 
-You are the AI engineering lead facing this situation: **Ask Questions Over 10,000 Spreadsheets and Tables**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Where do sheets live? Drive/SharePoint + uploaded files; warehouse tables via SQL.
+- Typical question shape? Aggregations, comparisons, lookups — mostly computable, rarely free-text.
+- Freshness? Sheets change daily; answers must state data-as-of timestamp.
+- Who verifies? Analysts spot-check; show query + intermediate table for every answer.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Table understanding at ingest:** Parse each sheet into logical tables (detect header rows, merged-cell expansion, title/footnote separation), profile columns (type, units, currency, date format, cardinality, sample values, null rate), and store: (a) the data in a columnar store (DuckDB/Parquet per table), (b) a catalog entry with LLM-written table/column descriptions grounded in profiling, (c) embeddings of descriptions + column names + sampled values for discovery. Formula cells: store both formula and cached value; flag stale cached values.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Query path:** 1) Table discovery: hybrid search over catalog → top-10 candidate tables with schemas. 2) Planning: model selects tables, joins only on plausible keys (validated against value overlap), writes SQL (DuckDB dialect) — never computes in prose. 3) Execution in sandbox with row/byte limits, timeout 30s. 4) Self-check: result sanity (row count, null share, magnitude vs column profile), one repair round on SQL errors with the error message. 5) Answer: number + SQL + result table + source files with sheet/cell ranges + as-of time; chart when time series.
 
-## Model solution outline
+**Ambiguity handling:** If two tables plausibly match ("budget_v3" vs "budget_final_FINAL"), ask a clarifying question with distinguishing facts (owner, updated date, row count) instead of guessing. Metric definitions ("margin") resolved from a governed glossary when available; otherwise state the assumed formula explicitly.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+## Diagram
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+```text
+Spreadsheets -> table detect/profile -> Parquet + catalog
+                                          |
+Query -> catalog search top-10 -> table select -> SQL gen
+      -> sandbox execute -> sanity check --fail--> repair x1
+      -> answer = number + SQL + sources + as-of time
+Ambiguous tables -> clarifying question (owner/date/rows)
+```
 
-## Alternate solutions
+## Exhibits and calculations
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Corpus | 10k files × 3.2 tables avg × 800 rows | 32k tables, ~25.6M rows |
+| Storage | Parquet compressed ~8 bytes/cell avg, 6 cols | ~1.2GB — trivial |
+| Profiling/description | 32k tables × 1 LLM call ($0.004) | ~$128 one-off; daily churn 400 files ≈ $5/day |
+| Query cost | discovery + SQL gen (6k tok) + repair (30% × 4k) | ~$0.025/query |
+| Volume/value | 25k queries/mo; analyst lookup 25 min × $55/hr | cost $625/mo vs ~$570k gross time value |
+| Accuracy target | 400-question golden set, exact-match on value | ≥85% correct, ≥95% of errors flagged/clarified rather than silent |
 
-## Scaling
+Why SQL-not-RAG maths: a 50k-row table pasted into context is ~600k tokens and the model still sums unreliably; SQL execution is exact and auditable. The model's job is table selection and query writing, where hypothetical error split is: wrong table 45%, wrong column/filter 35%, SQL syntax 10% (auto-repaired), join fan-out 10% — hence investment in catalog descriptions and join validation, not bigger models.
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Latency p95: discovery 400ms, SQL gen 1.5s, execution <2s for typical scans, total <5s; long queries stream progress.
 
-## Deployment — AWS / Google Cloud / Azure
+## Decision
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Catalog + text-to-SQL over a columnar copy, with clarifying questions on ambiguity and full computation shown. Quantified: ~$0.025/query, exact arithmetic, and errors concentrated in table selection, which the catalog and clarification step directly attack.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Alternates
+
+- **RAG over sheet text:** fine for "what does this sheet say about X", hopeless for sums/joins over thousands of rows. Wins for document-like sheets (notes, specs).
+- **Code-interpreter agent loading files with pandas:** flexible, handles weird layouts per query, but slow (30–90s), non-reproducible, hard to permission. Wins for one-off analyst deep-dives.
+- **Migrate everything to a governed warehouse first:** correct long-term, 12-month programme; the catalog approach delivers value now and identifies which tables deserve migration (query frequency).
+
+## Scaling 10× / 100×
+
+10× (100k files): catalog search needs sharding and owner/team scoping; profiling becomes incremental; popular tables promoted to materialised, governed datasets. 100×: this is a data platform — lineage, metric layer (semantic models so "margin" is defined once), row-level security, and query-cost governance; natural language is just one interface over the metric layer.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: S3 + Athena/DuckDB on ECS, Glue catalog, Bedrock SQL generation, QuickSight for charts. GCP: BigQuery (external tables over Sheets), Dataplex catalog, Vertex AI. Azure: Fabric/OneLake, Synapse serverless SQL, Azure OpenAI, Purview catalog. All: per-file ACLs enforced at catalog discovery *and* execution (service identity checks user entitlement), audit log of SQL + sources per answer.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Header row mis-detected (title row treated as data); units/currency mixed across sheets summed blindly; join fan-out double-counting revenue; dates as strings in three formats; "final" file actually superseded; cached formula values stale after source edit; silent row-limit truncation presenting partial sums as totals.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Two departments define "headcount" differently.** Glossary with scoped definitions; answer names the definition used; unscoped ambiguity triggers clarification.
+**Q: Sheet has a hidden filter / hidden rows.** Ingest records hidden state; default excludes hidden rows only if the sheet's own totals do — and say so.
+**Q: User asks for a forecast.** Separate path: SQL extracts series, forecasting model/library computes, LLM narrates assumptions; never extrapolate in prose.
+**Q: Result looks wrong to the user.** One-click "show workings": SQL, intermediate tables, source ranges; corrections feed the golden set.
 
-## Rubric
+## Rubric and 60–90s closing
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
-
-## 60-90 second closing
-
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: table profiling/catalog, SQL execution for arithmetic, ambiguity clarification, join validation, provenance. Weak: paste rows into an LLM. Closing: "Profile every sheet into a searchable catalog, copy data to a columnar store, and let the model write SQL that actually executes — showing the query, the result table and the source cells. Arithmetic becomes exact and auditable at about two and a half cents a question, and when two files could be 'the budget', we ask instead of guessing."

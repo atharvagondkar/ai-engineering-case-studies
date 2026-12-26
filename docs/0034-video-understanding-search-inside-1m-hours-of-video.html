@@ -73,73 +73,87 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="video-understanding-search-inside-1m-hours-of-video">Video Understanding: Search Inside 1M Hours of Video</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Video Understanding: Search Inside 1M Hours of Video</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A media archive holds <strong>1M hours of video</strong> (news, sports, lectures) and adds 2,000 hours/day. Users want natural-language search to the exact moment: "the goalkeeper's save in the rain", "CEO mentions pricing". Objective: moment-level retrieval (start timestamp ±5s) with recall@10 ≥0.80 on a judged query set, query p95 &lt;1.5s, indexing cost ≤$0.35/hour of video, backfill of the archive within 90 days. Constraints: much content is rights-restricted by region; speech in 22 languages; visual-only moments (no speech) must be findable.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Query mix? <em>Assumed 60% speech-driven ("mentions X"), 40% visual ("person does Y").</em></li>
+<li>Segment granularity? <em>Shots average 6s; moments requested are 5–30s clips.</em></li>
+<li>Metadata available? <em>Titles/descriptions for 80%, captions for 35%, none reliable at moment level.</em></li>
+<li>Rights model? <em>Per-asset region/licence windows; search must filter before ranking.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Two retrieval channels — transcript (ASR + text embeddings) and visual (frame embeddings) — fused at query time; segment video into shots, embed at shot level, store timestamps as first-class metadata; tier the backfill by expected query value instead of processing chronologically.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Video -&gt; shot detection + keyframes -&gt; frame embeddings
+      -&gt; ASR (22 langs) -&gt; transcript chunk embeddings
+      -&gt; dual index (visual + text), rights-sharded
+Query -&gt; search both (rights pre-filter) -&gt; RRF fuse
+      -&gt; merge shots into moments -&gt; VLM rerank top-50
+      -&gt; timestamped moment (+/-5s)</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="indexing-pipeline-and-unit-cost">Indexing pipeline and unit cost</h3>
+<pre><code>Per hour of video:
+  Shot detection + keyframes (1 frame/2s sampled, deduped)   ~1,400 frames
+  ASR (streaming-grade model, 22 languages)                  $0.11
+  Frame embedding (vision encoder, batched GPU)              $0.09
+  Transcript chunk embedding + captioning of key shots       $0.06
+  Storage/index amortised                                    $0.04
+  Total                                                      ~$0.30/hour
+Backfill 1M hours x $0.30 = $300k; throughput needed = 1M/90 days
+  = 11,100 hrs/day = 463 video-hours per wall-clock hour
+Daily ingest 2,000 hrs/day x $0.30 = $600/day steady state</code></pre>
+<p>Index size: shots average 6s → 600 shots/hour → 600M shots for the archive. One 768-dim fp16 embedding per shot = 1.5KB → 900GB raw; int8 quantised 450GB, plus HNSW overhead ~1.3x. That is a sharded index (by collection/date), not a single node — and a reason to embed shots, not frames: frame-level (1/2s) would be 1.8B vectors and triple cost for marginal recall gain, since adjacent frames are near-duplicates. Transcript chunks (30s windows, 10s stride) add ~360M text vectors (360/hour at 10s stride) — comparable to the visual index, and they carry the 60% speech-driven queries.</p>
+<h3 id="retrieval-design">Retrieval design</h3>
+<p>Query → embed text → search both indexes in parallel with rights/region filters applied <em>inside</em> the ANN query (pre-filtering via metadata-partitioned shards; post-filtering destroys recall when rights exclude 70% of results) → fuse ranked lists (reciprocal rank fusion) → merge adjacent shots into moments, expand ±1 shot for context → optional cross-encoder/VLM rerank of top 50 moments with keyframes for visual queries. Rerank budget: 50 moments × VLM scoring ≈ 300ms, inside the 1.5s p95 if ANN is &lt;200ms.</p>
+<p>Quality maths: judged set of 1,500 queries with pooled relevance. Target recall@10 0.80 decomposed: transcript channel alone 0.62, visual alone 0.55, fused 0.78, +rerank 0.82 (hypothetical pilot numbers). The fusion gain is the argument for paying for both channels; either alone fails the objective.</p>
+<p>Backfill prioritisation: score archive segments by historical demand (views, licensing revenue, recency) — process top 20% of hours first (covers ~65% of expected queries), so search is useful in week 2, not day 90. New ingest is indexed within 1 hour (streaming ASR + embedding) because fresh content is queried most.</p>
+<p><strong>Recommendation:</strong> dual-channel shot-level index, rights-aware sharding, value-tiered backfill, VLM rerank only for visual-intent queries. Pilot on 20k hours across genres to validate recall decomposition before committing the $300k backfill.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Transcript-only search.</strong> Wins when content is speech-dense (lectures, podcasts, news interviews) and budget is tight: ~$0.13/hour, simpler index. Loses the 40% visual queries entirely — "the save in the rain" has no transcript.</li>
+<li><strong>VLM caption-everything, then text search.</strong> Dense captions per shot, single text index. Wins when queries are conceptual and caption quality is high; loses on cost (captioning 600 shots/hour with a VLM ≈ $1.80/hour, 6x budget) and on fine visual detail captions omit.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x archive (10M hours): 6B shot vectors — binary quantisation with rescoring, tiered hot/cold indexes (recent/popular in RAM, archive on NVMe), and query routing by collection. Ingest 20k hours/day needs GPU fleet planning for ASR/embedding with spot capacity for backfill, reserved for fresh ingest. Rights filtering at that scale must be shard-level, not per-vector checks.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>ASR</td><td>Transcribe / SageMaker Whisper-class</td><td>Speech-to-Text / Vertex</td><td>Azure Speech</td></tr>
+<tr><td>Frame embedding</td><td>SageMaker batch / EKS GPU</td><td>Vertex AI / GKE GPU</td><td>Azure ML / AKS GPU</td></tr>
+<tr><td>Vector index</td><td>OpenSearch k-NN sharded</td><td>Vertex AI Vector Search</td><td>Azure AI Search</td></tr>
+<tr><td>Media storage</td><td>S3 + CloudFront</td><td>Cloud Storage + CDN</td><td>Blob + Front Door</td></tr>
+<tr><td>Orchestration</td><td>Step Functions + Batch</td><td>Workflows + Batch</td><td>Durable Functions + Batch</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Keep shot metadata and embeddings in open formats; the index is rebuildable, the backfill spend is not.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Frame-level indexing without dedupe: 3x cost, near-duplicate results crowd top-10.</li>
+<li>Rights filtering after ranking: recall collapses in restricted regions and leaks metadata (titles/thumbnails) of unlicensed content.</li>
+<li>ASR errors on names/terms destroy speech search; bias ASR with asset metadata vocabulary, index phonetic variants for named entities.</li>
+<li>Timestamps drifting from shot boundaries; moment start must snap to shot start or clips begin mid-action.</li>
+<li>Backfilling chronologically: oldest, least-queried content first; search feels broken for months.</li>
+<li>Evaluating recall on easy speech queries only; judged set must match the 60/40 mix.</li>
+<li>Thumbnail/keyframe choice leaking restricted content in result previews.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Query is a person ("find interviews with X")?</strong> Face/person embeddings are a separate, consent-and-rights-gated channel; default off, enabled per collection with legal sign-off. Name-in-transcript covers most cases.</p>
+<p><strong>Live content searchable?</strong> Streaming ASR + shot detection with ~60s delay for news/sports; visual channel lags ~3 min. Label freshness in UI.</p>
+<p><strong>Recall@10 stuck at 0.72?</strong> Error-analyse judged failures by channel: ASR vocabulary, shot granularity, fusion weights, rerank depth. Usually fusion/rerank tuning is cheaper than re-indexing.</p>
+<p><strong>Cost overrun on backfill?</strong> Tier by value stops the bleed: pause cold tiers, keep fresh ingest; unit cost per hour is metered per stage.</p>
+<p><strong>Multilingual queries against English content?</strong> Multilingual text embeddings for transcript channel; visual channel is language-agnostic. Evaluate per language pair.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Dual-channel design with fusion gain quantified — 25 pts</li>
+<li>Shot-level indexing maths: vectors, storage, unit cost — 25 pts</li>
+<li>Rights filtering inside retrieval, not after — 15 pts</li>
+<li>Value-tiered backfill and freshness for new ingest — 15 pts</li>
+<li>Judged evaluation matching real query mix — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0033-multimodal-document-understanding-invoices-to-erp.html'>&larr; Multimodal Document Understanding: Invoices to ERP</a><a class='next' href='0035-real-time-speech-translation-for-live-events.html'>Real-Time Speech Translation for Live Events &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"One million hours becomes 600M shots. We index two channels — transcripts for the 60% of queries that are speech-driven, frame embeddings for the visual 40% — because neither alone reaches 0.80 recall@10 and fusion plus reranking does. Shot-level, int8-quantised vectors keep the index near half a terabyte and indexing near $0.30 an hour, so the backfill is $300k over 90 days, sequenced by demand so search is useful in week two. Rights filters live inside the ANN query, fresh content is searchable within the hour, and a judged query set matching the real mix gates every change."</p></article><nav class='pager'><a href='0033-multimodal-document-understanding-invoices-to-erp.html'>&larr; Multimodal Document Understanding: Invoices to ERP</a><a class='next' href='0035-real-time-speech-translation-for-live-events.html'>Real-Time Speech Translation for Live Events &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#indexing-pipeline-and-unit-cost'>Indexing pipeline and unit cost</a><a class='toc-3' href='#retrieval-design'>Retrieval design</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

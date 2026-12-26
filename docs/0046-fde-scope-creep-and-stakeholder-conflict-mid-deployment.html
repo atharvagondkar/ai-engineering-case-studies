@@ -73,73 +73,90 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="fde-scope-creep-and-stakeholder-conflict-mid-deployment">FDE: Scope Creep and Stakeholder Conflict Mid-Deployment</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>FDE: Scope Creep and Stakeholder Conflict Mid-Deployment</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Week 5 of an 8-week deployment (support agent for a logistics firm). The sponsor (VP Support) wants launch on date; the Head of Sales now demands the agent also handle quote generation; IT Security adds a new review requirement; the product manager at your vendor promised Sales' feature "should be easy". Your team: you + 1 engineer. Objective: deliver the committed scope on date, handle the new demands without destroying stakeholder relationships, and make trade-offs explicit with numbers. Constraints: contract SOW covers support intents only; quote generation touches pricing systems (new data, new risk); security review is genuinely required for the new data access.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>What does the SOW actually commit? <em>Support agent, 12 intents, launch week 8, success = containment + CSAT gates.</em></li>
+<li>Why does Sales want quotes now? <em>Quarter-end pressure; reps spend ~6 hrs/week on quotes. Real pain, wrong vehicle.</em></li>
+<li>Security review scope? <em>New pricing-data access triggers review; support scope already approved.</em></li>
+<li>Who can trade scope vs date? <em>Sponsor + vendor account lead jointly; FDE recommends with evidence.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<p>Protect the committed launch; quantify each new demand (effort, risk, dependency); offer sequenced options (phase 2 with dates) rather than refusals; surface the vendor PM's promise and resolve it internally, not in front of the customer. Scope creep is a prioritisation conversation wearing a technical costume.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Committed support launch (3 wks left, 6 eng-weeks)
+      vs quote generation demand (4-6 wks + security review)
+      -&gt; sizing exhibit -&gt; steering decision (minuted)
+      -&gt; protect launch date, gates intact
+      -&gt; phase 2: discovery sprint week 7,
+         security review pre-registered
+      -&gt; interim: draft quote emails from rep numbers</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="demand-sizing-exhibit">Demand sizing exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Demand</th><th>Effort</th><th>Dependencies/risk</th><th>Impact if forced into week 8</th></tr></thead><tbody>
+<tr><td>Quote generation</td><td>4–6 weeks: pricing API integration, discount-authority rules, quote eval set</td><td>Security review for pricing data (3–4 wks), financial-error risk</td><td>Launch slips 4+ weeks OR support quality gates cut</td></tr>
+<tr><td>Security re-review (support scope)</td><td>1 week evidence pack</td><td>Already-approved data flows; new reviewer</td><td>Manageable in parallel</td></tr>
+<tr><td>Committed support launch</td><td>3 weeks remaining: eval, canary, training</td><td>None new</td><td>On date, gates intact</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<pre><code>Capacity: 2 engineers x 3 weeks = 6 engineer-weeks
+Remaining committed work: eval hardening 2, canary/rollout 2,
+  training/runbook 1, buffer 1 = 6. Zero slack for quote generation.
+Quote value estimate: 140 reps x 6 hrs/week x $55/hr = $46k/week
+  capacity; even 50% automation = $23k/week — worth a phase 2,
+  not worth breaking the support launch and its $180k/month
+  containment value (assumed from SOW business case).</code></pre>
+<h3 id="negotiation-plan">Negotiation plan</h3>
+<ol>
+<li><strong>Sponsor first (VP Support):</strong> confirm launch protection; agree joint message that quote generation is phase 2 with a start date, not a rejection.</li>
+<li><strong>Sales head:</strong> validate pain with their numbers, show sizing exhibit, offer phase-2 discovery sprint in week 7 (pricing data audit, eval design) so momentum is real; interim win: agent drafts quote <em>emails</em> from rep-provided numbers (no pricing-system access, inside current approval).</li>
+<li><strong>Security:</strong> evidence pack for support scope within the week; register quote-generation review early so phase 2 is not blocked later.</li>
+<li><strong>Vendor PM:</strong> private alignment — promises to customer stakeholders route through FDE/account lead; repair by PM joining the phase-2 commitment call.</li>
+</ol>
+<p>Decision forum: 45-min steering with sponsor, Sales, Security, account lead; one-page options exhibit (launch on date + phase 2 vs slip launch for quotes), recommendation stated, decision minuted. If Sales insists on slip, sponsor owns the trade explicitly — FDE does not silently absorb it.</p>
+<p><strong>Recommendation:</strong> protect week-8 support launch; phase-2 quote generation with discovery starting week 7 and security review pre-registered; interim email-drafting win for Sales.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
+<ul>
+<li><strong>Absorb quote generation, slip launch.</strong> Wins if quote value dwarfs support value and sponsor agrees the date is soft. Loses here: board-visible launch date, SOW gates, and pricing-risk review cannot be compressed safely.</li>
+<li><strong>Hard refusal citing SOW.</strong> Wins when demand is frivolous or bad-faith. Loses here: Sales pain is real ($46k/week), refusal without a path creates an internal opponent for renewal.</li>
+</ul>
+<h2 id="scaling">Scaling</h2>
+<p>Multi-stakeholder scope pressure grows with deployment success — every adjacent team wants in. Standing mechanisms: phase roadmap with entry criteria, intake sizing template (effort/dependencies/risk/value), steering cadence, and a public "not now, because" list. FDE credibility compounds when dates are kept.</p>
+<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
+<div class='table-wrap'><table><thead><tr><th>Concern</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
+<tr><td>Pricing-system access (phase 2)</td><td>PrivateLink, IAM-scoped tools</td><td>VPC-SC, IAM</td><td>Private Link, Entra ID</td></tr>
+<tr><td>Feature flags for phased scope</td><td>AppConfig</td><td>Remote Config</td><td>App Configuration</td></tr>
+<tr><td>Audit evidence</td><td>CloudTrail exports</td><td>Audit Logs</td><td>Azure Monitor/Purview</td></tr>
+</tbody></table></div>
+<p>Cloud is not the constraint; sequencing, approvals and stakeholder alignment are.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Saying yes in the room to keep harmony; the slip arrives later with interest.</li>
+<li>Letting the vendor PM's promise become your commitment without internal repair.</li>
+<li>Treating Security as obstruction; their review protects the launch too.</li>
+<li>No written decision; verbal agreements reinterpret themselves by week 7.</li>
+<li>Phase 2 promised without discovery/security pre-work; it becomes the next creep crisis.</li>
+<li>Sacrificing eval/canary buffer to absorb scope; quality gates are not slack.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Sales head escalates to COO?</strong> Steering exhibit goes up with sponsor; numbers ($180k/month support value vs slip) usually settle it; FDE stays factual, not political.</p>
+<p><strong>Sponsor wavers on date?</strong> Present options with consequences; if they choose slip, re-plan openly with new gates — owned trade, not silent creep.</p>
+<p><strong>Security review expands to support scope re-approval?</strong> Evidence pack + architecture walkthrough; escalate via sponsor if timeline threatens launch, with risk statement.</p>
+<p><strong>Quote discovery reveals pricing data is a mess?</strong> Phase-2 scope becomes data-readiness first; Sales gets honest timeline instead of a broken agent.</p>
+<p><strong>Team morale under pressure?</strong> Protect buffer, celebrate launch milestone, rotate stakeholder-facing load.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Demands sized in effort/dependency/risk/value — 25 pts</li>
+<li>Committed launch protected with sequenced phase 2 — 20 pts</li>
+<li>Stakeholder plan per party incl. internal PM repair — 20 pts</li>
+<li>Written decision via steering forum — 15 pts</li>
+<li>Interim win offered instead of bare refusal — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0045-fde-production-incident-at-the-customer-site-agent-giving-wrong-answers.html'>&larr; FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</a><a class='next' href='0047-fde-data-access-and-acl-failure-in-an-enterprise-rag-deployment.html'>FDE: Data Access and ACL Failure in an Enterprise RAG Deployment &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Week five of eight, capacity is exactly six engineer-weeks and committed work is six — there is no slack to absorb quote generation, which needs pricing integration and a security review, four to six weeks on its own. Sales' pain is real, about $46k a week in rep time, so the answer is sequencing, not refusal: support launches on date protecting $180k a month in containment value, quote discovery starts week seven, security review is pre-registered, and Sales gets quote-email drafting inside current approvals as an interim win. One steering meeting, one options page, decision minuted."</p></article><nav class='pager'><a href='0045-fde-production-incident-at-the-customer-site-agent-giving-wrong-answers.html'>&larr; FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</a><a class='next' href='0047-fde-data-access-and-acl-failure-in-an-enterprise-rag-deployment.html'>FDE: Data Access and ACL Failure in an Enterprise RAG Deployment &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#demand-sizing-exhibit'>Demand sizing exhibit</a><a class='toc-3' href='#negotiation-plan'>Negotiation plan</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

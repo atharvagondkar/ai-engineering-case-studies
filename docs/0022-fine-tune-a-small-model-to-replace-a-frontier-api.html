@@ -73,73 +73,69 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="fine-tune-a-small-model-to-replace-a-frontier-api">Fine-Tune a Small Model to Replace a Frontier API</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Fine-Tune a Small Model to Replace a Frontier API</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A classification/extraction feature (support ticket tagging + entity extraction) runs 8M requests/month on a frontier API at $0.045/request = $360k/month. Quality is good but margin is not. Proposal: fine-tune an open 8B model, self-host, match quality within 1 point. Constraints: p95 latency &lt;800ms, data cannot leave VPC for training, quality gate on golden set, fallback path if small model degrades.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Task stability: label taxonomy changes quarterly, not weekly — fine-tuning cadence feasible.</li>
+<li>Training data: 2 years of frontier outputs + human corrections; licence allows distillation from outputs? (Check provider terms — assumed permitted for own data; otherwise use human labels.)</li>
+<li>Traffic shape: steady with 3× daytime peak; batching possible (async tagging for 70%).</li>
+<li>Quality bar: macro-F1 within 1 pt of frontier on golden set; per-class floors for rare critical labels.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Data pipeline:</strong> Mine production logs: inputs + frontier outputs + human corrections (gold where available). Clean: dedupe, PII scrub, class-balance (oversample rare critical classes), split train/val/golden with time-based split (train on past, test on future) to detect drift. Dataset v1: 180k examples, formatted as instruction→structured JSON output with schema.</p>
+<p><strong>Training:</strong> Full fine-tune or LoRA on 8B base (LoRA first: cheaper, faster iteration; merge for serving). Sequence packing, 2–3 epochs, cosine LR, eval checkpoint selection on val F1 + JSON validity. Constrained decoding / JSON schema enforcement at serving to eliminate parse failures.</p>
+<p><strong>Serving:</strong> vLLM/TensorRT-LLM on GPU fleet, continuous batching, int8/FP8 quantisation validated against quality gate, autoscaling by queue depth; async path for batch tagging, sync path for interactive. Router: small model default; low-confidence or out-of-distribution inputs (confidence from logprobs/classifier head) escalate to frontier API — hybrid keeps quality tail covered.</p>
+<p><strong>Lifecycle:</strong> Monthly retrain on fresh corrections + drift samples; champion/challenger shadow evaluation; canary 5% traffic with quality/cost dashboards; automatic rollback if F1 proxy or escalation rate breaches thresholds.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Prod logs -&gt; clean/balance/time-split -&gt; 180k examples
+      -&gt; LoRA/full fine-tune 8B -&gt; quality gate (F1+JSON)
+      -&gt; vLLM serving (FP8, continuous batching)
+Request -&gt; small model -&gt; low confidence/OOD?
+                              | yes
+                              v
+                        frontier API escalation
+Monthly retrain -&gt; shadow -&gt; canary 5% -&gt; rollback armed</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Current cost</td><td>8M × $0.045</td><td>$360k/mo</td></tr>
+<tr><td>Small-model throughput</td><td>8B FP8 on H100, ~450 tok in/120 out, batched</td><td>~55 req/s/GPU sustained</td></tr>
+<tr><td>Fleet sizing</td><td>8M/mo = 3.1 req/s avg; peak 3× ≈ 9.3 req/s; HA + headroom</td><td>2 GPUs active + 1 spare; even 4 GPUs is over-provisioned</td></tr>
+<tr><td>Serving cost</td><td>3 × H100 cloud ~$2.20/hr × 730h + platform</td><td>~$4.8k + $3k = ~$8k/mo</td></tr>
+<tr><td>Escalation cost</td><td>6% routed to frontier × $0.045 × 8M</td><td>~$21.6k/mo</td></tr>
+<tr><td>Total vs current</td><td>$8k + $21.6k vs $360k</td><td>~$330k/mo saving (92%)</td></tr>
+<tr><td>Training cost</td><td>180k examples × 570 tok ≈ 103M tok/epoch × 3 epochs, 8×H100</td><td>~45 GPU-hours (8×H100, ~6h wall) ≈ $100/run — negligible</td></tr>
+<tr><td>Latency</td><td>Batched small model, short outputs</td><td>p95 ~350ms vs frontier API ~900ms</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Quality (hypothetical): frontier macro-F1 91.2; fine-tuned 8B 90.6 overall, rare-class F1 improved by oversampling (+3 pts on critical class); with 6% escalation, blended 91.0. JSON validity 99.97% with constrained decoding vs 99.1% frontier free-form.</p>
+<p>Break-even logic: fine-tuning wins when volume × per-request saving exceeds platform + retraining overhead; here break-even is ~250k requests/month — 30× below actual volume. Below that, API simplicity wins.</p>
+<p>Risks priced in: taxonomy change requires relabel/retrain cycle (~2 weeks); model licence/compliance review; GPU capacity management; quality drift monitoring (weekly golden-set scoring on sampled production inputs labelled by frontier/human).</p>
+<h2 id="decision">Decision</h2>
+<p>Fine-tune 8B, self-host with constrained decoding, escalate low-confidence 6% to frontier. Quantified: ~$30k/mo all-in vs $360k, latency halved, quality within 0.2 pts blended — at 8M requests/month this is not close; the engineering effort goes into data pipeline and drift monitoring, not training.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Prompt-engineer frontier + caching:</strong> cache hits maybe 15% on repeated tickets; cost →$306k/mo. Wins at low volume or rapidly changing task.</li>
+<li><strong>Smaller API model (mini tier):</strong> $0.008/req = $64k/mo, quality −2.5 pts hypothetical; wins if team cannot operate GPUs — respectable middle path.</li>
+<li><strong>Classical ML (logistic regression / gradient boosting on embeddings):</strong> $500/mo serving, F1 −6 pts, brittle to phrasing; wins for pure classification with stable taxonomy and no extraction.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (80M req/mo): fleet ~20 GPUs, still ~$60k/mo serving; multi-task fine-tunes share fleet; distillation pipeline becomes a platform. 100×: custom silicon/quantisation research, regional fleets; per-request cost approaches $0.0002 and the frontier API is only for novel-task bootstrapping.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: SageMaker training + EKS vLLM serving, or Bedrock custom model import. GCP: Vertex AI training/tuning, GKE with L4/H100. Azure: Azure ML fine-tuning, AKS serving, or Azure OpenAI fine-tuned mini as managed alternative. All: VPC-only data, model registry with versioned datasets, GPU capacity reservations for peak.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0021-hallucination-control-for-a-financial-advice-assistant.html'>&larr; Hallucination Control for a Financial Advice Assistant</a><a class='next' href='0023-preference-tuning-dpo-rlhf-for-tone-and-helpfulness.html'>Preference Tuning (DPO/RLHF) for Tone and Helpfulness &rarr;</a></nav>
+<p>Training on frontier outputs including its errors without human-correction weighting; random split leaking near-duplicates inflating val scores; ignoring rare-class floors behind macro averages; quantisation silently dropping quality (validate post-quantisation); no escalation path for OOD inputs; licence terms prohibiting distillation.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Taxonomy adds 5 labels next quarter.</strong> Collect frontier/human labels for new classes (2 weeks), retrain, shadow-eval; router escalates new-label-like inputs meanwhile.</p>
+<p><strong>Q: Quality drifts as product changes.</strong> Weekly drift scoring; escalation rate rising is early warning; retrain trigger at −1 pt.</p>
+<p><strong>Q: GPU outage in region.</strong> Failover to frontier API automatically; cost spike bounded, quality maintained.</p>
+<p><strong>Q: Team wants to fine-tune everything now.</strong> Apply break-even test per feature: volume, task stability, quality gap; most low-volume features stay on APIs.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Shadow exhibit: before cutover, the fine-tuned model scores two weeks of live traffic in shadow; disagreements with the frontier model are sampled for human labelling. In the hypothetical run, humans sided with the small model in 46% of disagreements, confirming blended quality parity and identifying two rare classes needing oversampling before launch.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: break-even maths, time-split eval, escalation hybrid, constrained decoding, drift lifecycle. Weak: "fine-tune and save money" without quality gates. Closing: "At eight million requests a month, a fine-tuned 8B model on three GPUs plus six percent frontier escalation costs about thirty thousand against three-sixty — with lower latency and quality held by golden-set gates. Training is the cheap part; the data pipeline, escalation router and drift monitoring are the product."</p></article><nav class='pager'><a href='0021-hallucination-control-for-a-financial-advice-assistant.html'>&larr; Hallucination Control for a Financial Advice Assistant</a><a class='next' href='0023-preference-tuning-dpo-rlhf-for-tone-and-helpfulness.html'>Preference Tuning (DPO/RLHF) for Tone and Helpfulness &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -73,73 +73,65 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="real-time-voice-agent-for-customer-support-calls">Real-Time Voice Agent for Customer Support Calls</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Real-Time Voice Agent for Customer Support Calls</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Replace IVR + first-line agents for a telecom/utility with 1.2M calls/month, average handle time 6.5 min, cost/call $4.20. Voice agent must handle billing queries, outage status, plan changes, appointment booking; authenticate callers; hand off to humans with context. Hard constraint: conversational latency — response gap &gt;1.2s feels broken; barge-in (caller interrupting) must work; accents and noisy lines are the norm.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Languages? English + Spanish v1; regional accents in both.</li>
+<li>Authentication? Account number + OTP or voiceprint where consented; no account actions unauthenticated.</li>
+<li>Containment target? 55% fully resolved without human in year one, CSAT ≥ current 4.1/5.</li>
+<li>Telephony: SIP trunking into cloud; recording/consent laws per state/country.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Streaming pipeline:</strong> Telephony (SIP/WebRTC) → streaming ASR (partials every 100–200ms) → dialogue manager (LLM with tools, streaming tokens) → streaming TTS (first audio from first sentence fragment). End-to-end budget: endpointing 300ms + ASR final 150ms + LLM first token 400ms + TTS first audio 250ms ≈ 1.1s p50; optimisations: speculative LLM start on ASR partials, filler/backchannel handling ("mm-hm") by a fast small model, pre-generated audio for fixed prompts (greetings, disclosures).</p>
+<p><strong>Dialogue design:</strong> Intent + slot state machine for transactional flows (authenticate → verify → act → confirm) with LLM handling open-ended phrasing and FAQ via RAG; tools for billing lookup, payment (PCI: DTMF/tokenised, card digits never through LLM), outage status, booking. Confirmation read-back for numbers/dates ("appointment Thursday 14th, 9 to 11 — correct?"). Sentiment/frustration detection triggers human handoff with transcript + summary + authenticated state so caller never re-authenticates.</p>
+<p><strong>Robustness:</strong> ASR confidence per slot; low confidence → targeted re-ask with constrained grammar ("say yes or no"); background-noise suppression; DTMF fallback for account numbers; silence handling with reprompts at 4s/8s then handoff.</p>
+<p><strong>Safety/compliance:</strong> Call recording disclosure, PII redaction in transcripts/logs, no retention of voiceprints without consent, guardrails against agent promising credits beyond policy (tool-enforced caps).</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Caller -&gt; SIP/WebRTC -&gt; streaming ASR (partials)
+      -&gt; dialogue manager (LLM + tools, slot state)
+      -&gt; streaming TTS -&gt; caller   [barge-in interrupts]
+Tools: billing / outage / booking (PCI via DTMF, not LLM)
+Frustration or low ASR conf. -&gt; warm handoff
+      (transcript + auth state + summary to human)</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Call volume</td><td>1.2M/mo × 6.5 min</td><td>7.8M minutes/mo</td></tr>
+<tr><td>AI cost/min</td><td>ASR $0.006 + LLM (~900 tok/min turns) $0.008 + TTS $0.012 + telephony $0.008</td><td>~$0.034/min → $0.22/call</td></tr>
+<tr><td>Human cost/call</td><td>Fully loaded</td><td>$4.20</td></tr>
+<tr><td>Containment value</td><td>55% × 1.2M × ($4.20 − $0.22)</td><td>~$2.63M/mo gross saving</td></tr>
+<tr><td>Handoff cost</td><td>45% calls still human, but AHT −20% from pre-auth/summary</td><td>Additional ~$450k/mo</td></tr>
+<tr><td>Concurrency</td><td>Peak hour 9% of daily calls; 40k calls/day</td><td>~3,600 calls/hr × 6.5 min ≈ 390 concurrent sessions</td></tr>
+<tr><td>Latency sensitivity</td><td>Each +300ms gap raises hang-up/repeat rate (hypothetical)</td><td>~+2 pts abandonment — latency is revenue</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Eval: 2,000-call labelled set per language (intent, slot accuracy, task completion), live A/B by call type, guardrails: containment, CSAT, repeat-call rate within 7 days (fake containment detector), authentication failure rate, handoff rate by reason. ASR word-error rate tracked by accent cohort; a cohort &gt;2× median WER blocks expansion for that cohort until fixed.</p>
+<p>Capacity: stateless media workers autoscale; LLM/TTS provider rate limits are the real ceiling — dual-provider failover tested monthly.</p>
+<h2 id="decision">Decision</h2>
+<p>Streaming ASR→LLM+tools→TTS with state-machine transactional flows, speculative generation for latency, frustration-triggered warm handoff. Quantified: ~$0.22 vs $4.20 per contained call; 55% containment ≈ $2.6M/mo at hypothetical scale, gated by CSAT and repeat-call rate, not containment alone.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Speech-to-speech native audio model:</strong> lower latency, natural prosody; weaker tool control, harder PII/PCI boundaries, transcript audit is derived not native. Wins for open conversation; hybrid (native audio for chat, pipeline for transactions) is the likely end state.</li>
+<li><strong>Improved IVR + chat deflection:</strong> cheap, containment caps ~20%, callers hate it. Wins as a stopgap.</li>
+<li><strong>Human agents + real-time copilot:</strong> CSAT-safe, no containment saving; wins for complex/regulated call types — keep for those queues.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (12M calls/mo): media/LLM capacity contracts, per-language model tuning, proactive outbound calls (outage updates) reusing the platform. 100×: voice becomes the primary interface across products; on-device wake/endpointing, voice biometrics at scale, and regulatory scrutiny of synthetic voices — disclosure and consent infrastructure is the product.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Connect + Lex/Bedrock, Transcribe streaming, Polly, Lambda tools. GCP: Dialogflow CX / Vertex AI, Speech-to-Text streaming, Chirp TTS, CCAI. Azure: Communication Services, Azure Speech, Azure OpenAI. All: SIP trunk redundancy, region pinning for recordings, PCI-compliant payment capture separate from LLM path.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0011-multi-agent-deep-research-system.html'>&larr; Multi-Agent Deep Research System</a><a class='next' href='0013-personal-assistant-with-long-term-memory.html'>Personal Assistant With Long-Term Memory &rarr;</a></nav>
+<p>Latency budget blown by sequential (non-streaming) components; LLM hallucinating account balances instead of tool lookup; card numbers spoken into transcript logs; barge-in ignored so agent talks over caller; containment gamed by making human escape hard (repeat calls + complaints follow); accent cohorts silently failing.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Caller is angry from the first sentence.</strong> Skip containment attempt: authenticate, summarise, warm-transfer with context; measure save rate separately.</p>
+<p><strong>Q: ASR keeps mishearing the account number.</strong> Switch to DTMF entry after two failures; never guess digits.</p>
+<p><strong>Q: Outage storm: 10× call spike.</strong> Proactive status message by area code, queue callback offers, autoscale; degrade to status+callback mode rather than failing.</p>
+<p><strong>Q: Agent offered a credit beyond policy.</strong> Tool cap prevents execution; transcript audit flags the promise; proactive correction call workflow.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Handoff exhibit: when frustration is detected, the human agent receives transcript, authentication status, account summary and the exact point of failure before picking up, with a target pickup under 30 seconds. Callers rate these handoffs 4.3/5 in the hypothetical pilot, higher than cold transfers at 3.6, because nobody repeats their account number or story.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: streaming latency budget, state machine + tools, PCI separation, warm handoff, repeat-call guardrail, accent-cohort eval. Weak: "connect Whisper to GPT to TTS". Closing: "Stream everything — partial ASR, speculative LLM, sentence-level TTS — to keep gaps near a second; run transactions as a state machine with tool-enforced caps; hand off warm with authentication and summary intact. At roughly twenty-two cents per contained call versus $4.20 human, 55% containment is worth millions monthly, provided CSAT and repeat calls gate the rollout."</p></article><nav class='pager'><a href='0011-multi-agent-deep-research-system.html'>&larr; Multi-Agent Deep Research System</a><a class='next' href='0013-personal-assistant-with-long-term-memory.html'>Personal Assistant With Long-Term Memory &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -5,81 +5,120 @@ order: 38
 ---
 # PII and Privacy Architecture for LLM Features
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+A healthcare-adjacent SaaS (clinic scheduling + patient messaging) wants LLM features: summarise message threads, draft replies, extract intake-form fields. Data includes names, phone numbers, appointment reasons that can reveal conditions. Objective: ship features with **no raw PII sent to third-party model APIs**, HIPAA-aligned controls, auditability per request, and quality within 2 points of the raw-data baseline. Volume 2M messages/month. Constraints: BAA available with one cloud provider but not the preferred model vendor; EU clinics require GDPR data residency; patients can request deletion.
 
-You are the AI engineering lead facing this situation: **PII and Privacy Architecture for LLM Features**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- Which PII is actually needed for the task? *Summarisation needs clinical content, not names/phones; drafting needs first name only; extraction needs the fields themselves.*
+- Threat model? *Vendor retention/training, log leakage, cross-patient leakage via cache/RAG, insider access, deletion non-compliance.*
+- Latency budget for redaction layer? *<150ms added p95.*
+- Retention rules? *Prompts/responses retained 30 days for abuse review, then deleted; deletion requests honoured in 72h across stores.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Data minimisation by design: classify fields, redact/tokenise before any external call, keep the mapping vault inside our boundary, rehydrate only in our systems. Defence in depth: gateway enforcement (not developer discipline), output scanning, log hygiene, per-tenant isolation, deletion propagation.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+Message -> PII detection (regex + NER) -> tokenise
+      [PATIENT_1] placeholders, mapping in per-tenant vault
+      -> privacy gateway (blocks unscanned payloads)
+      -> route by data class: EU/BAA/self-hosted endpoint
+      -> output PII scan -> response (re-hydrate in app)
+Deletion -> crypto-shred vault keys + purge caches/index
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### Architecture exhibit
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Layer | Design | Key parameter |
+|---|---|---|
+| PII detection | Ensemble: regex/validators (phone, email, IDs) + NER model + context rules | Recall ≥99% on direct identifiers, audited |
+| Tokenisation | Replace PII with typed placeholders `[PATIENT_1]`, `[PHONE_1]`; mapping in encrypted vault, per-tenant keys | Consistent within conversation, unlinkable across |
+| Gateway | All model calls via privacy gateway; blocks payloads failing PII scan; enforces region routing | No direct vendor SDK access from services |
+| Model routing | EU data → EU-region endpoint; PHI-adjacent → BAA-covered provider or self-hosted small model | Policy table by data class |
+| Output scan | Check response for PII not in input (hallucinated/leaked), placeholder integrity | Block + alert on mismatch |
+| Logging | Logs store redacted payload + hashes; raw text only in vault with 30-day TTL | Access logged, break-glass only |
+| Deletion | Patient deletion → vault keys destroyed (crypto-shredding), caches/indexes purged, vendor deletion API called | 72h SLA, proof report |
+
+### Detection quality and cost maths
+
+```
+Messages            2M/month, avg 450 tokens
+PII density         ~3.2 direct identifiers/message (hypothetical audit)
+Detection ensemble  regex/validators catch structured IDs at ~100% recall;
+                    NER catches names/addresses; combined audited recall
+                    99.2% direct identifiers, precision 96% (over-redaction
+                    costs quality, under-redaction costs compliance)
+Residual risk       0.8% x 3.2 x 2M = ~51k identifiers/month would leak
+                    to vendor if gateway were the only control ->
+                    therefore BAA/region routing still required;
+                    redaction reduces exposure, does not eliminate duty
+Gateway cost        NER inference ~$0.0004/message = $800/month;
+                    added latency p95 ~90ms (parallel regex+NER)
+Quality impact      summarisation with placeholders: -0.8pt vs raw (pilot
+                    assumption); drafting with first-name token: -0.3pt
+```
+
+The honest conclusion: redaction at 99.2% recall is a risk-reduction layer, not a compliance silver bullet. Architecture therefore combines minimisation (most PII never needed), tokenisation (needed context without identity), and contractual/regional controls (BAA provider for the residual). Anyone selling "redact then send anywhere" is miscounting the tail.
+
+Quasi-identifiers matter too: rare condition + small town + appointment date can re-identify. Free-text clinical content goes only to BAA-covered/self-hosted models; third-party non-BAA models receive only fully de-identified, aggregated tasks (e.g. template drafting with no patient content). RAG over message history is per-tenant partitioned with ACL-filtered retrieval; embeddings of raw text are treated as PII (they can leak via inversion) and stored in-region, deleted with the patient.
+
+**Recommendation:** privacy gateway + tokenisation vault + data-class routing table; self-hosted small model for extraction (fields are PII by definition), BAA cloud model for summarisation/drafting, non-BAA models only for zero-PII tasks. Gate launch on red-team PII-leak test (seeded identifiers, extraction attempts) and deletion drill.
+
+## Two alternates, when each wins
+
+- **Self-host everything in our VPC.** Wins when regulators/customers demand zero external processing or volume makes GPU economics work. Loses on model quality for hard summarisation and on operating burden; here it is right for extraction, wrong as a blanket.
+- **Send raw data to BAA-covered vendor only.** Wins on simplicity and quality where BAA + residency are satisfiable. Loses here because the preferred model vendor lacks a BAA and EU residency splits providers; also concentrates breach impact in vendor logs.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+At 10x messages (20M/month) gateway NER must be GPU-batched or distilled; vault lookups need caching with strict TTLs. At 100x, per-region vaults and key management, plus continuous PII-recall auditing on sampled traffic (human-labelled), become standing operations. Detection recall must be re-audited per language — NER quality varies sharply.
 
 ## Deployment — AWS / Google Cloud / Azure
 
 | Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+|---|---|---|---|
+| PII detection | Comprehend Medical/PII + custom | DLP API + custom NER | AI Language PII + custom |
+| Vault/keys | KMS + DynamoDB, per-tenant keys | Cloud KMS + Firestore | Key Vault + Cosmos DB |
+| BAA model path | Bedrock (HIPAA-eligible) | Vertex AI (HIPAA) | Azure OpenAI (HIPAA) |
+| Region pinning | VPC endpoints, SCPs | VPC-SC, org policies | Private Link, Azure Policy |
+| Audit | CloudTrail + Macie | Audit Logs + DLP scans | Monitor + Purview |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Verify current BAA/eligibility per service and region before committing; eligibility lists change.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Redaction recall quoted on synthetic data; real messages have nicknames, typos, concatenated identifiers.
+- Placeholders that leak structure: `[PATIENT_1]` consistent across conversations enables linkage; scope tokens per conversation.
+- Logs and traces capturing raw prompts via framework defaults; scrub at the logger, audit with canary PII strings.
+- Embeddings treated as anonymous; they are derived personal data for deletion purposes.
+- Cache shared across tenants serving another patient's summary fragment.
+- Deletion that misses backups, eval sets and fine-tuning corpora; crypto-shredding plus data inventory.
+- Developers bypassing the gateway with a direct SDK key; network policy must make bypass impossible.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Patient requests deletion; what exactly happens?** Vault keys for that patient destroyed, message store/index/cache purged, vendor deletion requested, completion report generated; backups expire by rotation with tombstone re-application on restore.
+**NER misses a name in a dialect/language?** Recall audited per language; low-recall languages route to BAA/self-hosted path only until detection improves.
+**Model outputs a real phone number not in input?** Output scan blocks, incident logged; investigate training-data memorisation vs coincidence; response never reaches user.
+**Quality drops more than 2 points with placeholders?** Improve placeholder typing (role/age-band context without identity), or move that task to BAA path with minimised fields.
+**Regulator audit tomorrow?** Data-flow diagram, gateway enforcement logs, per-request data-class routing records, deletion drill evidence, vendor BAAs — produced from systems, not assembled by hand.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Minimisation/tokenisation/vault design with data-class routing — 25 pts
+- Detection recall maths and residual-risk honesty — 25 pts
+- Gateway enforcement, output scan, log hygiene — 20 pts
+- Deletion propagation incl. embeddings/backups — 15 pts
+- Alternates (self-host, BAA-only) with win conditions — 15 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"Most tasks do not need identity, so we tokenise PII into placeholders, keep the mapping in a per-tenant encrypted vault, and force every model call through a privacy gateway that scans, routes by data class and region, and blocks leaks. Detection recall of 99.2% still leaves a tail, so redaction is paired with BAA-covered or self-hosted models for anything clinical — redaction reduces exposure, it does not replace duty. Logs hold redacted text, embeddings count as personal data, and deletion is crypto-shredding plus purge with a 72-hour proof. Quality cost is under a point; compliance posture is auditable per request."

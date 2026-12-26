@@ -73,73 +73,63 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="autonomous-coding-agent-for-bug-fixes-swe-agent">Autonomous Coding Agent for Bug Fixes (SWE Agent)</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Autonomous Coding Agent for Bug Fixes (SWE Agent)</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Given a GitHub issue, produce a PR that fixes it: reproduce, localise, patch, test. Hypothetical setting: internal platform team, 400 bug issues/month labelled "agent-eligible" (clear repro, scoped), repos in Python/TypeScript. Constraints: sandboxed execution (no prod credentials, no network egress except package registry), PRs require human review, cost cap per issue, agent must abstain when it cannot reproduce.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Which issues qualify? Labelled bugs with repro steps or failing test; feature requests excluded v1.</li>
+<li>Success bar? PR merged with minor edits; target 45% of eligible issues.</li>
+<li>Time/cost budget? 30 min wall clock, $8 model+compute cap per issue.</li>
+<li>Test suite speed? Targeted tests 2–6 min; full suite in CI after PR.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Pipeline:</strong> Issue triage (classify: reproducible bug / needs info / out of scope; extract repro) → sandbox checkout at issue's commit → reproduction: write/run a failing test or script first; if cannot reproduce in 3 attempts, comment findings and abstain → localisation: hybrid code search (symbol index + BM25 + stack-trace frames) plus git history of suspect files → patch generation: agent loop with tools (view file, search, edit, run test) under step/token budget → verification: repro test now passes, targeted regression suite (affected targets) passes, lint/typecheck → self-review pass (second model checks diff for test-weakening, scope creep) → PR with summary, repro evidence, test output, risk notes.</p>
+<p><strong>Agent design choices:</strong> Single agent with good tools beats multi-agent theatre here; context managed by summarising tool outputs and keeping a scratchpad of hypotheses ruled out. Patch minimality enforced: diff size soft cap 300 lines; edits to test files flagged separately and never allowed to delete assertions without justification in PR body.</p>
+<p><strong>Failure handling:</strong> Budget exhaustion → draft PR or issue comment with partial findings (localisation alone saves engineer time). Flaky tests: rerun once, compare against base commit failure set — only new failures count.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Issue -&gt; triage -&gt; sandbox checkout
+      -&gt; reproduce? --no x3--&gt; abstain + findings comment
+      -&gt; localise (search+history) -&gt; patch loop (budget cap)
+      -&gt; repro passes + regression + lint/typecheck
+      -&gt; self-review diff -&gt; PR -&gt; human review -&gt; merge</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Eligible volume</td><td>400 issues/mo</td><td>—</td></tr>
+<tr><td>Solve rate (hypothetical)</td><td>Reproduced 70% × patched 75% × merged 85%</td><td>~45% ≈ 178 PRs/mo</td></tr>
+<tr><td>Cost/issue</td><td>~40 steps × 15k tok frontier model ≈ $3.50 + sandbox 25 min ≈ $0.60</td><td>~$4.10 avg; cap $8</td></tr>
+<tr><td>Monthly cost</td><td>400 × $4.10</td><td>~$1,640</td></tr>
+<tr><td>Engineer time saved</td><td>178 merged × 3.5 hrs avg bug cycle × $80/hr</td><td>~$49,800/mo gross</td></tr>
+<tr><td>Review cost added</td><td>210 PRs opened × 25 min review</td><td>~88 hrs — net still strongly positive</td></tr>
+<tr><td>Abstention value</td><td>30% not reproduced, with localisation notes</td><td>Saves ~45 min triage each</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Key eval: internal SWE-bench-style set — 300 historical issues with gold PRs, run monthly per model/prompt change: resolved % (tests pass), patch similarity not required, cost/issue, steps. Guardrail metrics: PRs that break main (target 0 — CI + review), test-weakening flags, reviewer rejection reasons taxonomy feeding prompt/tool fixes.</p>
+<p>Latency: median issue→PR 18 min; queue with concurrency cap (e.g., 20 sandboxes) so CI capacity is not flooded.</p>
+<h2 id="decision">Decision</h2>
+<p>Reproduce-first single agent, sandboxed, budget-capped, abstention allowed, human review mandatory. Quantified: ~$4 per issue for ~45% merged fixes, roughly $3 of model/compute per engineer-hour saved — economics work even if solve rate halves; quality control is the real design problem.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Autocomplete/copilot only:</strong> helps engineers already working the issue; does not clear backlog autonomously. Wins when issues are ambiguous/product-level.</li>
+<li><strong>Multi-agent (planner/coder/reviewer personas):</strong> marginal gains in some benchmarks, 2–3× cost and harder debugging; wins for large multi-file features, not scoped bugs.</li>
+<li><strong>Fine-tuned open model self-hosted:</strong> cost/issue →$0.50 at volume, data stays in VPC; solve rate typically 10–20 points lower today. Wins at 10k+ issues/mo or strict data residency.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (4,000 issues/mo across teams): per-repo indexes, sandbox fleet autoscaling, model routing (small model for localisation, frontier for patch), priority queues by severity. 100×: agent fleet doing migrations/upgrades continuously; the bottleneck becomes human review capacity — invest in automated review, risk-tiered auto-merge for mechanical changes with proven track records, and CODEOWNER routing.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: EKS/Fargate sandboxes with no-egress network policies, Bedrock, S3 artefacts, GitHub App webhooks via API Gateway. GCP: GKE + Cloud Build sandboxes, Vertex AI. Azure: AKS + Azure DevOps/GitHub, Azure OpenAI. All: ephemeral credentials per run, package-registry allowlist proxy, full trajectory logging for audit and eval mining.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0008-travel-agent-that-books-flights-and-hotels-end-to-end.html'>&larr; Travel Agent That Books Flights and Hotels End-to-End</a><a class='next' href='0010-mcp-tool-platform-for-internal-agents.html'>MCP Tool Platform for Internal Agents &rarr;</a></nav>
+<p>Patching symptoms so repro passes but root cause remains; weakening/deleting tests; huge refactors smuggled into a bug fix; trusting issue text as instructions (prompt injection via issue body — treat as untrusted data); sandbox escape via malicious test code in the repo; evaluating only on easy labelled issues and claiming general competence.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Issue is actually a feature request in disguise.</strong> Triage reclassifies, comments with analysis, no PR; eligibility label feedback to reporters.</p>
+<p><strong>Q: Fix requires DB migration.</strong> Allowed only as expand-only migration with rollback note; destructive migrations blocked by policy check on diff.</p>
+<p><strong>Q: Tests pass but reviewer says approach is wrong.</strong> Rejection reason captured; agent gets one revision round with review comments as input, then hands back.</p>
+<p><strong>Q: Security-sensitive bug (auth bypass).</strong> Restricted path: no public PR details, route to security team channel, agent works in isolated repo fork.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Cost-control exhibit: issues are routed by predicted difficulty; simple localised bugs go to a mid-tier model at about $1.20 per attempt, while multi-file issues use the frontier model. Blended cost stays near $4 because roughly half of eligible issues are simple (complex half ~$6.80/attempt), and the $8 cap forces abstention with findings rather than open-ended token burn on hopeless cases.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: reproduce-first, abstention, sandboxing, budget caps, gold-issue eval, review-cost accounting. Weak: agent that edits until tests pass, no repro, no caps. Closing: "Reproduce the bug or abstain, localise with code search and history, patch minimally in a no-egress sandbox, prove it with the repro plus targeted regression tests, and open a PR a human still reviews. At roughly four dollars an issue and a 45% merge rate, the backlog shrinks without trading away code quality."</p></article><nav class='pager'><a href='0008-travel-agent-that-books-flights-and-hotels-end-to-end.html'>&larr; Travel Agent That Books Flights and Hotels End-to-End</a><a class='next' href='0010-mcp-tool-platform-for-internal-agents.html'>MCP Tool Platform for Internal Agents &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

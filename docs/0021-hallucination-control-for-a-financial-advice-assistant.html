@@ -73,73 +73,68 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="hallucination-control-for-a-financial-advice-assistant">Hallucination Control for a Financial Advice Assistant</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Hallucination Control for a Financial Advice Assistant</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Assistant for a retail investing platform: explains products, answers "what is the exit load / expense ratio / tax treatment", helps users understand their portfolio. It must not invent figures, must not give personalised regulated advice unless licensed flow, must show sources and as-of dates. Hypothetical: 800k queries/month, wrong-figure rate target &lt;0.2% of factual claims, regulator-auditable logs, latency p95 &lt;3s.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Advice boundary: general education + factual product data in scope; personalised recommendation routed to licensed adviser flow / suitability questionnaire.</li>
+<li>Source of truth: product master database (fees, NAV, holdings), regulatory circulars, tax rules with effective dates — not web search.</li>
+<li>User data: portfolio values via authenticated APIs; never estimated by model.</li>
+<li>Languages/jurisdictions: one jurisdiction v1; tax rules jurisdiction-pinned.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Numbers never come from the model.</strong> Intent router separates: (a) factual product/portfolio queries → structured tools/SQL over product master + user holdings; model narrates returned values with citations to field + as-of timestamp; (b) educational explanations → RAG over approved content library (compliance-reviewed articles, circulars) with passage citations; (c) advice-seeking → boundary response + adviser handoff / suitability flow; (d) calculations (SIP projection, tax estimate) → deterministic calculators with stated assumptions; model explains inputs/outputs, never does arithmetic in prose.</p>
+<p><strong>Claim verification:</strong> Post-generation checker extracts numeric/date claims and matches them against tool outputs/retrieved passages; unmatched numbers block or regenerate the response. Dates checked for effective-period validity (tax rule cited must be current for the queried year).</p>
+<p><strong>Uncertainty behaviour:</strong> If retrieval confidence low or sources conflict, answer states what is known, what is not, and where to verify; abstention preferred over plausible invention. Confidence calibrated per intent on labelled eval.</p>
+<p><strong>Compliance layer:</strong> Disclaimers by intent (not blanket fine print), audit log per answer (sources, tool outputs, model/prompt versions), content library versioning with compliance sign-off workflow, periodic sampling review by compliance team with authority to disable intents.</p>
+<p><strong>Personalisation guardrail:</strong> Portfolio-aware explanations allowed ("your fund X has exit load Y"); recommendations ("you should sell X") blocked outside licensed flow; language classifier checks output for recommendation phrasing.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Query -&gt; intent router
+   +-----------+------------+-------------+-----------+
+   v           v            v             v
+[Factual]  [Education]  [Calculation]  [Advice]
+tools/SQL  approved RAG  deterministic  boundary +
++as-of     +citations    calculator     adviser handoff
+   +-----------+------------+
+               v
+   numeric claim verifier -&gt; match? --no--&gt; block/regen</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Query mix (hypothetical)</td><td>Factual 45%, education 30%, calculation 15%, advice-seeking 10%</td><td>Tools/RAG/calculator cover 90% deterministically-grounded</td></tr>
+<tr><td>Cost/query</td><td>Router small model $0.001 + generation 4k tok $0.012 + verifier $0.003</td><td>~$0.016; 800k/mo ≈ $12.8k/mo</td></tr>
+<tr><td>Wrong-figure rate</td><td>Baseline pure-LLM (hypothetical eval): 3.8% claims wrong</td><td>Tools+verifier: 0.15% — 25× reduction</td></tr>
+<tr><td>Verifier catch rate</td><td>Numeric claims extracted and matched</td><td>96% of seeded wrong numbers blocked in test</td></tr>
+<tr><td>Abstention rate</td><td>Low-confidence/conflict cases</td><td>6% of queries; user satisfaction on abstentions 3.9/5 vs 2.1/5 for wrong answers</td></tr>
+<tr><td>Latency</td><td>Router 150ms + tool 200ms + generation stream + verifier on complete draft for numeric intents</td><td>p95 2.6s; verifier adds ~400ms on factual path</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Eval: 1,200-case golden set (factual with known values, tax-year edge cases, advice-boundary probes, stale-data traps where product master changed); metrics: claim accuracy, citation correctness, boundary compliance (must be 100% on advice probes), abstention appropriateness. Production: sampled human audit 400 answers/week, complaint tagging, regulator-ready evidence pack per release.</p>
+<p>Worked example: "What's the exit load on my fund if I redeem today?" → authenticate, holdings tool identifies fund + purchase dates, product master returns exit-load schedule, calculator applies holding period, answer states rate, amount, source fields and date — every number traceable; model contributes only explanation.</p>
+<h2 id="decision">Decision</h2>
+<p>Tools-for-numbers, RAG-for-education, calculators-for-arithmetic, verifier-for-claims, hard advice boundary. Quantified: wrong-figure rate 3.8%→0.15% in hypothetical eval at ~$0.016/query; abstention on 6% is a feature users rate far above confident errors.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Pure LLM with disclaimer:</strong> cheap, hallucinated fees/tax rules, regulatory exposure; disclaimer does not cure wrong figures.</li>
+<li><strong>RAG over everything incl. product PDFs:</strong> numbers in PDFs go stale, tables misread; wins for education content, loses for master data.</li>
+<li><strong>Template-only responses (no generation):</strong> safest, rigid, cannot explain; wins for statements/confirmations, loses for education.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (8M queries/mo, more products/jurisdictions): content library governance and tax-rule versioning per jurisdiction dominate; verifier distilled for cost. 100×: licensed advice at scale with suitability engines, real-time portfolio coaching, multi-country regulation — compliance architecture is the product, model is a component.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Bedrock, OpenSearch content RAG, Aurora product master, Lambda calculators, audit to S3 Object Lock. GCP: Vertex AI, AlloyDB, Cloud Run calculators. Azure: Azure OpenAI, AI Search, Cosmos DB. All: VPC isolation for holdings data, KMS, immutable audit logs, region pinning per jurisdiction.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0020-synthetic-eval-data-without-fooling-yourself.html'>&larr; Synthetic Eval Data Without Fooling Yourself</a><a class='next' href='0022-fine-tune-a-small-model-to-replace-a-frontier-api.html'>Fine-Tune a Small Model to Replace a Frontier API &rarr;</a></nav>
+<p>Model rounding/converting units wrongly (bps vs %); citing last year's tax slab; portfolio values cached stale during market hours without timestamp; recommendation language slipping into education answers; verifier matching numbers that appear coincidentally in sources; disclaimer fatigue hiding material risks.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Product master and factsheet PDF disagree.</strong> Master wins, discrepancy flagged to data ops, answer notes as-of date; never average.</p>
+<p><strong>Q: User pressures for a stock tip.</strong> Boundary response with educational alternative + adviser route; log probe patterns.</p>
+<p><strong>Q: Tax rule changed mid-year.</strong> Effective-date logic in calculator; answer states which regime applied and why.</p>
+<p><strong>Q: Verifier blocks a correct answer (formatting mismatch).</strong> Normalisation layer (₹1.5 lakh = 150,000) and human-audit feedback; block rate monitored as quality metric.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Abstention exhibit: asked about a newly launched fund whose data has not reached the product master, the assistant says the fee data is not yet verified, links the official factsheet, and offers a callback — rather than quoting a similar fund's expense ratio. Logged abstentions become the data-ops queue, so each honest 'not yet' shortens future ones.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: numbers-from-tools, claim verification, advice boundary, effective-date handling, auditability. Weak: RAG + disclaimer. Closing: "The model explains; systems of record supply every number. Factual queries hit tools, education hits approved content, arithmetic hits calculators, and a verifier blocks any numeric claim it cannot trace — with personalised advice routed to the licensed flow. That cuts wrong figures roughly twenty-five-fold and gives compliance an audit trail for every answer."</p></article><nav class='pager'><a href='0020-synthetic-eval-data-without-fooling-yourself.html'>&larr; Synthetic Eval Data Without Fooling Yourself</a><a class='next' href='0022-fine-tune-a-small-model-to-replace-a-frontier-api.html'>Fine-Tune a Small Model to Replace a Frontier API &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

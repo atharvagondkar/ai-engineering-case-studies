@@ -73,73 +73,82 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="on-device-ai-for-a-mobile-app-offline-first">On-Device AI for a Mobile App (Offline-First)</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>On-Device AI for a Mobile App (Offline-First)</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A field-service app used by <strong>240k technicians</strong>, often in basements, rural sites and airplane-mode depots, wants AI help: summarise job notes, extract part numbers from photos, draft customer updates. Cloud AI fails exactly where the work happens. Objective: core features work fully offline, sync when connected; app size increase ≤250MB; works on mid-range Android (4GB RAM, 2022-era SoC) and iPhone 12+; battery impact &lt;3% per shift; no customer data leaves the device for the offline features.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Which tasks truly need a generative model vs classical ML? <em>Part-number extraction = OCR + rules; summarise/draft = small LLM; photo tagging = vision classifier.</em></li>
+<li>Device fleet distribution? <em>Assumed: 55% Android mid-range, 25% Android flagship, 20% iOS; 18% of Android devices have &lt;3GB free storage.</em></li>
+<li>Update cadence tolerance? <em>Model updates monthly via Wi-Fi-only download acceptable.</em></li>
+<li>Quality bar offline vs cloud? <em>Draft quality can be lower offline if the technician edits before sending; extraction accuracy cannot.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Tier by device capability and task criticality; pick model size from memory/battery budgets, not benchmark leaderboards; design sync/conflict handling as a first-class feature; keep a cloud escalation path for hard cases when online.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Field app -&gt; device tier check (RAM/SoC/thermal)
+      -&gt; on-device 3B INT4 (deferred download) + OCR model
+      -&gt; offline draft/summarise/extract, streamed tokens
+      -&gt; encrypted local store -&gt; sync when online
+         (vector-clock conflicts: tech edits vs master data)
+Low confidence + online -&gt; cloud escalation (marked)</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="model-sizing-exhibit">Model sizing exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Option</th><th>Params</th><th>INT4 size</th><th>RAM at runtime</th><th>Decode (mid Android)</th><th>Task quality (hypothetical eval)</th></tr></thead><tbody>
+<tr><td>Tiny</td><td>1B</td><td>0.6 GB</td><td>~1.1 GB</td><td>28 tok/s</td><td>Draft F1-ish score 0.71 — too weak</td></tr>
+<tr><td><strong>Small</strong></td><td><strong>3B</strong></td><td><strong>1.8 GB</strong></td><td><strong>~2.6 GB</strong></td><td><strong>14 tok/s</strong></td><td><strong>0.83 — chosen</strong></td></tr>
+<tr><td>Medium</td><td>7B</td><td>4.2 GB</td><td>~5.5 GB</td><td>6 tok/s</td><td>0.87, but exceeds RAM/storage on mid-range</td></tr>
+</tbody></table></div>
+<p>The 3B INT4 model (quantisation-aware or GPTQ-class, per-channel scales) plus a 90MB OCR/vision model fits the 250MB <em>initial</em> budget only if the LLM is a deferred download: ship app + OCR (140MB), download the 1.8GB model on first Wi-Fi with resume and checksum, store in app-private storage. On 4GB-RAM devices, runtime must mmap weights and cap KV cache (2k context, INT8 KV ≈ 2,000 × 96KB ≈ 190MB) to avoid OOM kills alongside the host app.</p>
+<p>Latency maths: drafting a 120-token customer update at 14 tok/s = 8.6s — too slow to watch. Stream tokens (first token ~600ms after 800-token prompt prefill at ~1,300 tok/s), cap drafts at 80 tokens, and prefill the job-context prefix in the background when the job screen opens, so perceived TTFT is ~300ms. Summarisation of 600-token notes: prefill 0.5s + 100-token output 7s streamed — acceptable because it runs while the technician packs tools; show progress, allow cancel.</p>
+<p>Battery: sustained decode draws ~3.5W on mid-range SoC; 40 drafts/shift × 6s = 240s × 3.5W = 0.23Wh against a ~15Wh battery ≈ 1.6% — inside the 3% budget, but thermal throttling after ~90s continuous decode halves tok/s, so batch background summarisation with cooldown gaps.</p>
+<h3 id="architecture">Architecture</h3>
+<p>On-device runtime (llama.cpp/MLC-class on Android, Core ML/MLX-class on iOS) behind a capability abstraction: the app queries device tier (RAM, SoC, free storage, thermal state) and selects model variant or disables generative features gracefully — OCR extraction still works everywhere. All inference local; sync layer queues job records, drafts and corrections in an encrypted local store, syncing with vector-clock conflict resolution (technician edits win over server templates; server wins on pricing/parts master data). Corrections captured offline become, with consent, fine-tuning/eval data on sync — the fleet is a data flywheel if privacy terms are explicit.</p>
+<p>Cloud escalation: when online and the small model reports low confidence (extraction) or the user taps "improve", send to cloud model; mark cloud-improved drafts visibly. Expected escalation 12% of drafts — cloud cost at 240k users × 40 drafts/day… realistically 3M drafts/day × 12% × $0.004 = $1,440/day, versus $12,000/day if everything were cloud — and offline capability is the actual product requirement.</p>
+<p><strong>Recommendation:</strong> 3B INT4 deferred-download, OCR on all devices, tiered capability gating, offline-first sync with explicit conflict rules, cloud escalation when online. Pilot with 2,000 technicians across device tiers; gate rollout on crash-free rate, OOM rate &lt;0.5%, draft acceptance ≥60%.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Cloud-only with aggressive offline queueing</strong> (capture now, AI later). Wins if connectivity gaps are minutes, not hours, and features are non-interactive. Loses here: drafting help is needed at the customer site, and queueing turns AI into a back-office tool.</li>
+<li><strong>Hybrid split inference / speculative cloud</strong> (small model drafts, cloud verifies when possible). Wins with intermittent-but-frequent connectivity. Loses on complexity and on the privacy promise ("nothing leaves the device") that enterprise customers were sold.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x users (2.4M) model-download CDN cost matters: 1.8GB × 2.4M = 4.3PB per model version — delta updates (quantised weight diffs, ~15% of full size) and Wi-Fi-only, staggered rollout become mandatory. Device fragmentation, not inference, is the scaling cost: maintain a device-lab matrix of the top 40 SoC/RAM combinations and automated on-device evals per release.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Model distribution</td><td>S3 + CloudFront, signed URLs</td><td>Cloud Storage + CDN</td><td>Blob + Front Door</td></tr>
+<tr><td>Sync backend</td><td>AppSync/DynamoDB, Cognito</td><td>Firestore, Firebase Auth</td><td>Cosmos DB, Entra External ID</td></tr>
+<tr><td>Cloud escalation</td><td>Bedrock</td><td>Vertex AI</td><td>Azure OpenAI</td></tr>
+<tr><td>Fleet telemetry</td><td>CloudWatch</td><td>Firebase Analytics/Crashlytics</td><td>App Insights</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>On-device runtime and model format stay cloud-neutral; cloud is distribution, sync and escalation only.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Shipping the model inside the app bundle: store size limits and 18% low-storage devices kill installs; deferred download with resume.</li>
+<li>Benchmarking on flagship phones; mid-range thermals and RAM decide real quality.</li>
+<li>INT4 quality collapse on part-number-like tokens (alphanumeric strings); eval extraction separately, keep OCR+rules path.</li>
+<li>Sync conflicts resolved by "last write wins" silently destroying technician edits.</li>
+<li>Model update bricking offline users: keep previous version until new one verifies; never force-update in the field.</li>
+<li>Battery/thermal budget ignored until 1-star reviews arrive; measure per-shift drain in pilot.</li>
+<li>Privacy promise broken by telemetry defaults; on-device features must not phone home content.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>New 1.5B model claims equal quality?</strong> Eval on our task suite across device tiers; smaller wins on storage/battery if draft acceptance holds within 2 points.</p>
+<p><strong>Technician's phone dies mid-sync?</strong> Local store is transactional; sync is idempotent with client-generated UUIDs; partial uploads resume.</p>
+<p><strong>Enterprise customer demands MDM model pinning?</strong> Version pinning per tenant in the distribution manifest; support N-2 versions.</p>
+<p><strong>Extraction accuracy below bar on dirty nameplates?</strong> Photo-quality guidance in camera UI, multi-frame capture, confidence threshold routing to manual entry — measure field accuracy, not lab OCR.</p>
+<p><strong>App store review of downloadable model?</strong> Declare it, host on our CDN, no code execution from download — weights only, signed and checksummed.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Model size derived from RAM/storage/battery budgets — 25 pts</li>
+<li>Latency maths with streaming/prefill tricks — 20 pts</li>
+<li>Offline sync/conflict design explicit — 20 pts</li>
+<li>Capability tiering across fragmented fleet — 15 pts</li>
+<li>Cloud escalation economics and privacy boundary — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0031-semantic-caching-and-prompt-caching-at-scale.html'>&larr; Semantic Caching and Prompt Caching at Scale</a><a class='next' href='0033-multimodal-document-understanding-invoices-to-erp.html'>Multimodal Document Understanding: Invoices to ERP &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Technicians work where connectivity does not, so inference moves to the device: a 3B model in INT4, downloaded on first Wi-Fi, streaming drafts at 14 tokens a second on mid-range Android, with OCR extraction on every device and generative features gated by RAM and thermals. Battery cost is about 1.6% per shift. Sync is offline-first with explicit conflict rules — technician edits win — and cloud escalation handles the hardest 12% when online, at a tenth of all-cloud cost. Pilot on 2,000 users across device tiers, gated on OOM rate and draft acceptance, before fleet rollout."</p></article><nav class='pager'><a href='0031-semantic-caching-and-prompt-caching-at-scale.html'>&larr; Semantic Caching and Prompt Caching at Scale</a><a class='next' href='0033-multimodal-document-understanding-invoices-to-erp.html'>Multimodal Document Understanding: Invoices to ERP &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#model-sizing-exhibit'>Model sizing exhibit</a><a class='toc-3' href='#architecture'>Architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

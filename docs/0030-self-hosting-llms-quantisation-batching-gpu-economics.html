@@ -73,73 +73,94 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="self-hosting-llms-quantisation-batching-gpu-economics">Self-Hosting LLMs: Quantisation, Batching, GPU Economics</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Self-Hosting LLMs: Quantisation, Batching, GPU Economics</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A fintech processes <strong>900M tokens/day</strong> (document extraction + support drafts) on a hosted API at a blended $1.10/1M tokens ≈ <strong>$990/day</strong>. Leadership asks: self-host an open 32B model instead? Constraints: data must stay in-region (API already complies via regional endpoint), p95 latency &lt;2.5s for interactive slice (30% of tokens), batch slice tolerates 1-hour completion, team has one ML platform engineer, quality must stay within 0.5 points of current extraction F1 0.93.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Traffic shape? <em>Peak:mean 2.2:1; nights run at 35% of peak. Batch slice is deferrable to fill valleys.</em></li>
+<li>Sequence lengths? <em>Avg 1,600 in / 300 out; p95 context 6k tokens.</em></li>
+<li>Quality sensitivity to quantisation? <em>Extraction is format-sensitive; needs measured eval, not assumptions.</em></li>
+<li>GPU availability/pricing? <em>H100-class at $2.40/GPU-hr on-demand, $1.55 reserved 1-yr, spot $0.95 with interruptions.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Size memory first (weights + KV cache decide GPU count), then throughput per GPU under realistic batching, then utilisation — the variable that actually decides self-host vs API — then total cost including the engineer. Compare cost per <em>successful task</em>, not per token.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>32B model FP8 weights 32GB + FP8 KV ~40GB -&gt; 1x H100
+Demand 900M tok/day, peak 22.9k tok/s
+      -&gt; 6 GPUs for peak + 1 redundant = 7
+Interactive slice (30%) -&gt; reserved GPUs, latency target
+Batch slice -&gt; valley-filling queue (utilisation 35%-&gt;55%)
+API kept as overflow/failover</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="memory-exhibit-32b-model">Memory exhibit: 32B model</h3>
+<pre><code>Weights fp16        32B x 2B = 64 GB   -&gt; needs 1x H100 80GB, no room for KV
+Weights FP8/INT8    32B x 1B = 32 GB   -&gt; 1x H100, ~40 GB left for KV cache
+Weights INT4        32B x 0.5B = 16 GB -&gt; fits L40S/A10G class, quality risk
+KV cache/token      2 (K+V) x 64 layers x 8 KV heads x 128 dim x 2B = 256 KB
+                    FP8 KV -&gt; 128 KB/token
+Concurrency         40 GB / (128 KB x 1,900 avg tokens) = ~165 concurrent seqs</code></pre>
+<p>FP8 weights + FP8 KV on one H100 is the sweet spot <em>if</em> eval confirms quality: assume measured extraction F1 0.928 vs 0.930 fp16 (within guardrail), INT4 drops to 0.901 — rejected. Quantisation is an eval decision, not a compression contest.</p>
+<h3 id="throughput-and-fleet-sizing">Throughput and fleet sizing</h3>
+<p>Assume benchmarked (hypothetical) sustained throughput per H100 at p95 latency target: <strong>4,200 tok/s</strong> blended in+out with continuous batching, prefix caching on the shared extraction prompt. Daily capacity per GPU at 100% = 4,200 × 86,400 = 363M tok/day. Demand 900M tok/day needs 2.5 GPUs at perfect utilisation — but interactive peak requires headroom: but peak demand, not daily volume, sizes the fleet:</p>
+<pre><code>Mean demand     900M tok/day = 10,400 tok/s
+Peak demand     10,400 x 2.2 = 22,900 tok/s (interactive-weighted)
+GPUs for peak   22,900 / 4,200 = 5.5 -&gt; 6 GPUs (+1 for redundancy = 7)
+Utilisation     mean load on 7 GPUs = 10,400 / (7 x 4,200) = 35%</code></pre>
+<p>Filling valleys with the deferrable batch slice lifts effective utilisation to ~55%, because batch work queues into night hours. That single operational choice is worth more than any kernel optimisation.</p>
+<h3 id="cost-comparison-per-day">Cost comparison (per day)</h3>
+<div class='table-wrap'><table><thead><tr><th>Option</th><th>Maths</th><th>$/day</th></tr></thead><tbody>
+<tr><td>Hosted API</td><td>900M tok × $1.10/1M</td><td>$990</td></tr>
+<tr><td>Self-host reserved</td><td>7 GPU × $1.55/hr × 24</td><td>$260</td></tr>
+<tr><td>+ platform overhead</td><td>Load balancers, storage, monitoring, on-call share</td><td>~$70</td></tr>
+<tr><td>+ engineer time</td><td>0.5 FTE ML platform, fully loaded $180k/yr ÷ 365</td><td>~$247</td></tr>
+<tr><td><strong>Self-host total</strong></td><td></td><td><strong>~$577</strong></td></tr>
+</tbody></table></div>
+<p>Self-hosting saves ~42% <em>if</em> the half-engineer is honestly counted; excluding people it looks like 67%, which is how these projects get mis-sold internally. Break-even utilisation: self-host fixed cost $577/day vs API variable $1.10/1M → break-even at ~525M tok/day sustained. Below that, API wins; the current 900M is comfortably above, but a 45% volume drop flips the answer.</p>
+<p><strong>Recommendation:</strong> self-host FP8 32B on 7 reserved H100s with batch valley-filling, keep the API as overflow/failover (also caps peak GPU count), re-evaluate quarterly against API price cuts — hosted prices have historically fallen faster than GPU rental.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Stay on API, negotiate committed-use + batch discounts.</strong> Wins if volume growth is uncertain, the engineer is better spent on product, or API prices drop &gt;40%. Zero operational burden; loses on margin at current scale and on batch-scheduling control.</li>
+<li><strong>Smaller distilled model (8B) self-hosted.</strong> Wins if extraction quality holds after distillation on your own labelled data: 8B FP8 fits one L40S (~$0.80/hr), throughput/GPU roughly triples, fleet cost falls ~70%. Loses if the long tail of document types needs 32B reasoning — measure per-document-type F1 before believing the average.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x (9B tok/day): ~55–70 GPUs, multi-node serving, disaggregated prefill/decode starts to pay, and you negotiate GPU capacity like a cloud customer — reserved/spot mix with batch on spot. At 0.1x the answer flips to API. The dangerous zone is the middle: enough volume to tempt self-hosting, not enough utilisation to pay for the engineer.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>GPU compute</td><td>EC2 P5 (H100), Capacity Blocks</td><td>A3 VMs (H100), committed use</td><td>ND H100 v5 series</td></tr>
+<tr><td>Serving</td><td>SageMaker endpoints / EKS + vLLM</td><td>GKE + vLLM / Vertex AI</td><td>AKS + vLLM / AI Foundry</td></tr>
+<tr><td>Batch queue</td><td>SQS + Batch</td><td>Pub/Sub + Batch</td><td>Service Bus + Batch</td></tr>
+<tr><td>Observability</td><td>CloudWatch GPU metrics</td><td>Cloud Monitoring + DCGM</td><td>Azure Monitor + DCGM</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Serving stack (vLLM/SGLang-class: continuous batching, prefix caching, FP8) matters more than cloud choice; keep it portable.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Quoting peak tok/s from a benchmark with huge batches; latency-constrained throughput is 40–60% of that.</li>
+<li>Forgetting KV cache in memory sizing; weights fit, concurrency does not.</li>
+<li>INT4 quality collapse on format-sensitive tasks while perplexity looks fine; eval the actual task.</li>
+<li>Utilisation optimism: sizing for peak, billing for 24h, ignoring nights/weekends.</li>
+<li>Excluding engineer/on-call cost, then discovering the "savings" were a salary.</li>
+<li>Spot GPUs for interactive traffic; interruptions become user-facing errors. Spot is for the batch slice.</li>
+<li>No failover path when a GPU node dies mid-peak; API overflow is the insurance premium.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>API vendor cuts price 50%?</strong> New API cost $495/day &lt; self-host $577 — flip back or renegotiate GPU reservations at renewal. Hence 1-year, not 3-year, GPU commitments.</p>
+<p><strong>Quality drops after FP8 on one document type?</strong> Route that type (say 6% of volume) to API/fp16 pool; blended cost rises ~$35/day, F1 restored. Per-segment routing beats global precision choices.</p>
+<p><strong>Latency p95 breaches at peak?</strong> Shed batch first, then overflow interactive to API, then admit queue with honest wait estimates. Never let batch starve interactive.</p>
+<p><strong>Why not tensor-parallel across 2 GPUs for speed?</strong> Single-GPU FP8 already meets latency; TP adds interconnect overhead and halves fleet efficiency for this model size. Revisit at 70B+.</p>
+<p><strong>Carbon/compliance ask?</strong> Reserved in-region GPUs plus valley-filling raise utilisation, the main lever; report tok/kWh alongside $/token.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Memory sizing incl. KV cache and concurrency — 20 pts</li>
+<li>Utilisation-driven fleet maths with peak:mean — 25 pts</li>
+<li>Honest TCO incl. engineer; break-even volume stated — 25 pts</li>
+<li>Quantisation decided by task eval per segment — 15 pts</li>
+<li>Failover/overflow and price-cut sensitivity — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0029-latency-engineering-for-a-streaming-ai-product.html'>&larr; Latency Engineering for a Streaming AI Product</a><a class='next' href='0031-semantic-caching-and-prompt-caching-at-scale.html'>Semantic Caching and Prompt Caching at Scale &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"At 900M tokens a day the API costs $990 daily. A 32B model in FP8 fits one H100 with room for KV cache and holds extraction F1 within two-tenths of a point; INT4 does not. Peak demand needs seven GPUs, mean utilisation is only 35%, and filling night valleys with batch work lifts it to about 55% — that scheduling choice matters more than kernels. Honest total cost including half an engineer is $577 a day, a 42% saving, with break-even near 525M tokens a day. We self-host, keep the API as overflow, and re-check quarterly because API prices fall fast."</p></article><nav class='pager'><a href='0029-latency-engineering-for-a-streaming-ai-product.html'>&larr; Latency Engineering for a Streaming AI Product</a><a class='next' href='0031-semantic-caching-and-prompt-caching-at-scale.html'>Semantic Caching and Prompt Caching at Scale &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#memory-exhibit-32b-model'>Memory exhibit: 32B model</a><a class='toc-3' href='#throughput-and-fleet-sizing'>Throughput and fleet sizing</a><a class='toc-3' href='#cost-comparison-per-day'>Cost comparison (per day)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

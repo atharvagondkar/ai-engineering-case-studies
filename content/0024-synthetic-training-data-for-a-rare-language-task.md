@@ -5,81 +5,88 @@ order: 24
 ---
 # Synthetic Training Data for a Rare-Language Task
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Build a support-intent classifier + response drafter for Assamese (or any low-resource language): only 800 labelled examples exist, native-speaker annotators are scarce, base models handle the language poorly. Target: intent accuracy ≥88% across 24 intents, drafted replies acceptable to agents ≥80%. Hypothetical volume 60k conversations/month. Synthetic data is necessary — and must not teach the model a translated-English caricature of the language.
 
-You are the AI engineering lead facing this situation: **Synthetic Training Data for a Rare-Language Task**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- What native resources exist? 800 gold examples, some monolingual text (news, Wikipedia), bilingual speakers on team (3), no large parallel corpus.
+- Script/register: native script primary, Romanised input common; formal vs colloquial matters for replies.
+- Base model: multilingual model with some Assamese; fine-tuning feasible.
+- Error cost: misrouted intent = delay; wrong drafted reply caught by agent review (human-in-loop).
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Seed-and-expand pipeline:** (1) Taxonomy + seed set: 800 gold examples curated with native speakers, covering all 24 intents with real phrasing diversity. (2) Generation strategies, mixed: (a) translate-and-adapt: high-quality English/Hindi support examples translated by frontier model, then native-speaker spot-correction of style/register on samples; (b) paraphrase/augmentation of gold seeds (register shift, typos, Romanisation, code-switching with English/Hindi words as users actually type); (c) scenario generation: model writes new examples from intent definitions + persona prompts, grounded in seed style examples (few-shot with gold). (3) Filtering: language-ID + script checks, dedupe (n-gram + embedding), classifier-consistency filter (train interim model, drop examples whose label the ensemble strongly disputes — likely mislabelled), native-speaker audit of random 500 + all low-confidence categories.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Training:** Fine-tune multilingual encoder/decoder with gold upweighted (600 gold train vs ~21k synthetic is ~1:35 raw; gold repeated ~4x for an effective ~1:8), label smoothing, eval only on held-out gold test set (200 examples, never trained on, never synthetic). Drafting model: SFT on gold replies + audited synthetic replies; agent accept/edit rate as production metric.
 
-## Model solution outline
+**Active learning loop:** Production low-confidence cases routed to native-speaker labelling queue (highest value labels); monthly retrain; synthetic share shrinks as gold grows. Dialect/register coverage tracked per intent.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Cultural/linguistic QA:** Native speakers review generated reply templates for honorifics, idioms, festival/season references; a style guide distilled from corrections feeds generation prompts.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+800 gold Assamese examples (600 train / 200 test)
+      -> expand: translate-adapt + paraphrase + scenario gen
+      -> filter: LID, dedupe, label-consistency, native audit
+      -> fine-tune (gold upweighted) -> eval on gold test only
+Production low-confidence -> native labelling -> monthly retrain
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Gold data | 800 examples; 600 train / 200 test | Test SE at 88% accuracy ≈ 2.3 pts — small but honest |
+| Synthetic volume | 24 intents × 1,200 examples | 28,800 generated; after filtering ~21k kept (73%) |
+| Generation cost | 28.8k × 600 tok frontier model | ~$90 — trivial; audit is the real cost |
+| Native audit | 500 samples + corrections, 2 speakers × 20 hrs × $18/hr | ~$720 |
+| Accuracy progression (hypothetical) | Gold-only 76% → +synthetic 86% → +active learning 3 months 90% | Synthetic buys +10 pts; gold growth buys the rest |
+| Draft accept rate | Agent accepts/edits minor | 81% after synthetic SFT vs 57% zero-shot frontier |
+| Cost/conversation | Fine-tuned small model serving | ~$0.002 vs $0.03 frontier API with worse quality |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Filtering value quantified (hypothetical ablation): unfiltered synthetic → 82% accuracy; +consistency/dedupe filtering → 86%; translation-only synthetic (no gold-seeded style) → 83% and register complaints from agents. The gold seed's role is style/distribution anchoring, not volume.
 
-## Deployment — AWS / Google Cloud / Azure
+Romanisation handling: 30% of production input is Roman script; augmentation with transliterated variants lifts Roman-input accuracy 71%→87% in hypothetical eval — a slice invisible in aggregate metrics.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Gold-seeded, mixed-strategy synthetic generation with aggressive filtering and native-speaker audit, gold-only test set, active-learning loop to replace synthetic with real over time. Quantified: ~$800 total data cost lifts accuracy 76%→86% immediately, with a credible path to 90%+ as production labels accumulate.
+
+## Alternates
+
+- **Zero-shot frontier model:** no training, 68% hypothetical accuracy, register errors, $0.03/conversation; wins for a pilot to collect real data.
+- **Hire annotators for 20k gold labels:** best quality, 3–6 months and scarce native speakers; wins long-term — active learning is the bridge.
+- **Cross-lingual transfer only (train on Hindi/Bengali, hope):** related languages help some; script/vocabulary gaps cap accuracy ~78% hypothetical; wins as augmentation ingredient, not sole strategy.
+
+## Scaling 10× / 100×
+
+10× (600k conversations, more intents): gold set grows via active learning to 10k+, synthetic share falls; add speech (ASR for the language is its own project). 100× / many rare languages: platformise the pipeline — seed curation, generation, filtering, audit tooling per language; native-speaker community partnerships become the constraint and the moat.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Bedrock frontier generation, SageMaker fine-tuning/serving. GCP: Vertex AI, strong multilingual models. Azure: Azure OpenAI generation, Azure ML training. All: data residency as required, annotator tooling with access controls, model registry with dataset lineage (which examples synthetic vs gold).
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Translated-English syntax teaching unnatural phrasing; synthetic test set inflating accuracy; label noise from generation (example drifts to another intent); honorific/register errors offending users; Roman-script users ignored; synthetic data overwhelming gold style (ratio and upweighting matter).
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Accuracy plateaus at 86% despite more synthetic.** Distribution mismatch — spend on gold active learning for confused intent pairs, not more generation.
+**Q: Two intents chronically confused.** Inspect gold examples; taxonomy may need merge/split; targeted seed collection for those intents.
+**Q: Native speakers say drafts sound "translated".** Style-guide feedback into generation, more gold-seeded paraphrase, less direct translation; agent edit distance tracked.
+**Q: New dialect region launches.** Collect 200 seed examples from region before trusting model; slice metrics by region.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Register exhibit: generated replies initially used overly formal pronouns for everyday support chats; native auditors flagged this in 31% of sampled drafts. Adding register-tagged seed examples and a style guide cut the flag rate to 6%, and agent edit distance fell correspondingly — a quality dimension invisible to intent accuracy alone.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: gold anchoring, mixed generation strategies, filtering ablation, gold-only eval, active learning, script/register slices. Weak: translate 50k English examples and train. Closing: "Eight hundred gold examples anchor style and truth; synthetic data generated three ways and filtered hard supplies volume; native speakers audit; and the test set stays purely gold so we cannot fool ourselves. That lifts accuracy ten points for under a thousand dollars, while active learning steadily replaces synthetic with real."

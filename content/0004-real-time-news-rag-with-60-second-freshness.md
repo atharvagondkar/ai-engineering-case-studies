@@ -5,81 +5,89 @@ order: 4
 ---
 # Real-Time News RAG With 60-Second Freshness
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+A news product answers questions over wire feeds, publisher RSS and transcripts: "What just happened with the rate decision?" Articles must be searchable within 60 seconds of publication, answers must distinguish developing stories from confirmed facts, and corrections/retractions must propagate. Hypothetical scale: 120k articles/day (peak 400/min during breaking events), 2M queries/day, p95 latency 2.5s. Copyright: summarise and cite, never reproduce >90 characters verbatim per source.
 
-You are the AI engineering lead facing this situation: **Real-Time News RAG With 60-Second Freshness**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Sources licensed for full text or headlines only? Full text for wires, headline+snippet for some publishers — retrieval must respect per-source rights.
+- Is recency always king? No: "explain the background" wants older authoritative pieces; intent decides time weighting.
+- Languages/regions? English first, editions per region with source allowlists.
+- What if sources conflict mid-event? Show the conflict with timestamps; do not average facts.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Streaming ingestion:** Feed pollers/webhooks → Kafka → stream processor doing language ID, near-duplicate detection (SimHash over shingles; wire copy republished by 50 outlets collapses to one canonical with all attributions), entity/event extraction, chunking (headline+lede as one chunk, body in 300-token chunks), embedding, and upsert into a hot index. Budget: publish→searchable p95 ≤45s leaves 15s slack.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Tiered index:** Hot tier (last 72h, in-memory HNSW + BM25, small: 360k articles ≈ 2.2M chunks) merged at query time with cold tier (archive, disk-based). Freshness is a ranking feature, not a filter: score = relevance × recency decay, decay half-life set by query intent (breaking: 3h; explainer: 90 days; evergreen: none).
 
-## Model solution outline
+**Answer layer:** Retrieve top-40, rerank with time-aware features, cluster by story, generate with per-claim citations including source + timestamp ("Reuters, 14:02"). Developing-story guardrail: if top sources are <30 min old and disagree on key numbers, answer states what is confirmed vs reported. Corrections: retraction events tombstone chunks and purge cached answers citing them within 60s.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Caching:** Answer cache keyed by normalised query + story cluster version; breaking stories invalidate on new canonical article, TTL 60s during spikes, 15 min otherwise.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Wires/RSS -> Kafka -> dedup(SimHash) -> chunk/embed
+                                          |
+                              +-----------+-----------+
+                              v                       v
+                        [Hot 72h index]        [Cold archive]
+                              +-----------+-----------+
+                                          v
+Query -> retrieve -> recency-decay rerank -> story cluster
+      -> cited answer (source+time)
+Retraction event -> tombstone chunks + purge answer cache
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Ingest rate | 120k/day avg; breaking peak | 1.4/s avg, 6.7/s peak articles |
+| Embedding load | 120k × 6 chunks × 300 tok = 216M tok/day | ~$4.30/day at $0.02/1M tok — trivial |
+| Freshness budget | poll 10s + parse/dedup 5s + embed 3s + index upsert 5s + slack | p95 ≈ 23s typical, <45s worst |
+| Query load | 2M/day, peak hour 15% | 83 QPS peak |
+| Cost/query | retrieval+rerank $0.001 + LLM 4k in/300 out ~$0.013 | ~$0.014; cache hit rate 45% → effective $0.008 |
+| Monthly cost | 60M queries × $0.008 + streaming infra | ~$480k LLM + ~$60k infra |
+| Dedup value | 38% of wire items are republications | index and context tokens cut ~1/3; answers cite 3 distinct sources not 12 copies |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Key eval: freshness probe (synthetic article injected, time to answerable), citation timestamp accuracy, conflict-handling test set from historical breaking events, and a "stale answer rate": % answers citing superseded figures after a correction (target <0.5% after 5 min).
 
-## Deployment — AWS / Google Cloud / Azure
+Latency p95: retrieval both tiers 200ms, rerank 250ms, generation streamed, first token <1s.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Streaming ingestion into a hot/cold tiered index, intent-based recency decay, story clustering with timestamped citations and retraction tombstoning. The quantified core: freshness is cheap (embedding $4/day); the expensive part is generation, controlled by story-versioned caching at 45% hit rate.
+
+## Alternates
+
+- **Batch index every 15 min:** far simpler, fails the 60s requirement outright; wins for a daily-briefing product.
+- **Long-context over today's front pages / feed stuffing:** works for top headlines only, no archive, no per-source rights control; wins for a prototype or single-publisher assistant.
+- **Search-API grounding (Bing/Google grounding):** zero ingestion, but freshness, rights and retraction control are the vendor's; wins to launch in weeks, loses on differentiation and unit cost at 60M queries/mo.
+
+## Scaling 10× / 100×
+
+10× queries (20M/day): cache hit rate rises (head queries dominate), pre-generate answers for top-500 trending questions every 60s, small-model routing for simple factual queries. 10× sources: dedup and entity resolution become the bottleneck; move to GPU batch embedding and per-language hot indexes. 100×: regional editions with local source mixes, personalisation layer, and rights management per territory — a licensing system with a search engine attached.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: MSK + Flink (Managed Service for Apache Flink), OpenSearch hot/cold, Bedrock generation, ElastiCache answer cache. GCP: Pub/Sub + Dataflow, Vertex AI Search with streaming ingestion, Memorystore. Azure: Event Hubs + Stream Analytics, AI Search, Azure OpenAI. All: multi-AZ hot index because breaking news is exactly when traffic spikes 5–10×.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Recency filter instead of decay (background questions get only today's thin coverage); duplicate wire copy crowding out diverse sources; cached answers surviving retractions; timestamps in local time confusing "just now"; quoting beyond licence limits; treating a single unconfirmed report as fact because it is newest.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: A false report spreads, then is corrected.** Tombstone + cache purge, answers during the window show "reported, unconfirmed"; post-correction answers cite the correction explicitly.
+**Q: Query about an event from 2019.** Intent classifier sets decay to none; cold tier dominates; hot tier contributes only if genuinely relevant.
+**Q: Peak election night, 10× traffic.** Pre-generated trending answers, cache TTL 30s, shed load by serving cached + retrieval-only snippets before failing.
+**Q: Two wires report different death tolls.** Present both with attribution and timestamps, note figures are developing; never pick the larger for drama.
 
-## Rubric
+## Rubric and 60–90s closing
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
-
-## 60-90 second closing
-
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: streaming budget maths, dedup, intent-based decay, retractions, rights, cache invalidation by story version. Weak: nightly index with a "recent" filter. Closing: "Stream articles into a 72-hour hot index in under 45 seconds, collapse wire duplicates, rank by relevance times intent-aware recency, and cite every claim with source and timestamp. Freshness costs almost nothing; story-versioned caching controls the generation bill, and retractions tombstone within a minute — speed with a correction path."

@@ -73,73 +73,96 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="real-time-speech-translation-for-live-events">Real-Time Speech Translation for Live Events</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Real-Time Speech Translation for Live Events</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A conference platform streams keynotes to <strong>80k concurrent viewers</strong> across 12 target languages. Human interpreters cost ~$900/language/hour and cannot cover parallel tracks. Objective: live translated captions (and optional dubbed audio) with <strong>lag ≤3s behind speech</strong>, caption quality ≥ human-interpreter adequacy on technical talks, cost &lt;$60/language/hour all-in, graceful behaviour on applause, crosstalk and code-switching. Constraints: venue audio is messy (PA echo, audience mics), speakers use dense jargon and product names, viewers join mid-stream.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Captions only, or dubbed audio too? <em>Captions primary; dubbed audio for top-4 languages as phase 2.</em></li>
+<li>Source languages? <em>English 80%, plus Spanish/German/Japanese keynotes; 12 targets.</em></li>
+<li>Latency tolerance by content? <em>Keynotes 3s; Q&amp;A is harder (crosstalk) — 5s acceptable if labelled.</em></li>
+<li>Glossary available? <em>Speaker slides + product glossary in advance for keynotes; not for panels.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Streaming ASR → incremental translation with a stability policy (when to commit words) → caption rendering; the core trade-off is lag vs quality, controlled by how much context you wait for before translating. Glossary biasing and speaker adaptation are where technical-talk quality is won.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>6 tracks -&gt; mixer feed -&gt; streaming ASR (shared per track)
+      -&gt; adaptive wait (clause boundary, max 1.8s)
+      -&gt; 72 MT streams (6 x 12 languages)
+      -&gt; caption CDN fan-out -&gt; 80k viewers
+Glossary from slides -&gt; ASR phrase hints + MT constraints
+Low ASR confidence -&gt; hold caption / [applause]</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="latency-budget-p95-per-language-pipeline">Latency budget (p95, per language pipeline)</h3>
+<div class='table-wrap'><table><thead><tr><th>Stage</th><th>Budget</th><th>Notes</th></tr></thead><tbody>
+<tr><td>Audio capture/transport</td><td>250ms</td><td>WebRTC/RTMP ingest, 20ms frames, jitter buffer</td></tr>
+<tr><td>Streaming ASR partials</td><td>600ms</td><td>Partial hypotheses every 200ms; finalised on phrase boundaries</td></tr>
+<tr><td>Translation wait policy</td><td>1,200ms</td><td>Wait-k / adaptive: commit when ASR segment stable + clause boundary</td></tr>
+<tr><td>MT inference</td><td>250ms</td><td>Small dedicated MT model per language pair, batched</td></tr>
+<tr><td>Caption distribution/render</td><td>400ms</td><td>CDN fan-out, client render with 2-line rolling captions</td></tr>
+<tr><td><strong>Total lag</strong></td><td><strong>~2.7s</strong></td><td>Inside 3s objective</td></tr>
+</tbody></table></div>
+<p>The wait policy is the quality dial: translating word-by-word produces garbage for verb-final languages (German/Japanese targets need the clause end). Adaptive policy: hold until ASR confidence stabilises and a clause boundary is detected, max hold 1.8s, then force-commit. Hypothetical pilot: fixed 500ms wait → COMET-style quality 0.71; adaptive ~1.2s average wait → 0.79; offline full-sentence translation → 0.83. The 3s lag budget buys most of the offline quality; chasing 1s lag would cost ~8 quality points.</p>
+<h3 id="capacity-and-cost-maths">Capacity and cost maths</h3>
+<pre><code>Source streams        6 parallel tracks
+Language pipelines    6 tracks x 12 languages = 72 MT streams
+                      (ASR shared per track: 6 ASR streams, fan-out text)
+GPU per MT stream     small model, ~0.15 GPU at streaming batch
+Fleet                 72 x 0.15 = ~11 GPUs + 6 ASR GPUs + redundancy ~20 GPUs
+Cost                  20 GPU x $1.80/hr = $36/hr for ALL languages/tracks
+                      = $0.50 per language-hour vs $900 human</code></pre>
+<p>Fan-out architecture is why this is cheap: ASR runs once per track, translation is text-only and small. Distribution dominates at viewer scale: captions are ~0.2KB/s/viewer/language — 80k viewers ≈ 16MB/s aggregate, trivial for CDN; dubbed audio (phase 2) is 64kbps × viewers and needs TTS per language (streaming TTS ~0.3 GPU/language/track) plus lip-sync is explicitly out of scope.</p>
+<h3 id="quality-mechanics">Quality mechanics</h3>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Glossary biasing:</strong> product names/terms from slides injected into ASR (phrase hints) and MT (terminology constraints); untranslated brand terms preserved verbatim. Pilot assumption: term accuracy 78% → 94% with biasing.</li>
+<li><strong>Speaker adaptation:</strong> 60s of keynote audio adapts ASR (accent/noise); PA echo handled by venue feed tap (clean mixer output) rather than room mics — contractually require the mixer feed.</li>
+<li><strong>Stability rendering:</strong> committed caption text never changes on screen (flickering revisions destroy readability); only the trailing partial line updates, max 2 revisions.</li>
+<li><strong>Confidence fallback:</strong> low ASR confidence (applause, crosstalk) → show "[applause]"/hold last caption rather than hallucinated text; Q&amp;A mics gated by push-to-talk metadata where available.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
+<p><strong>Recommendation:</strong> captions for 12 languages on all tracks, adaptive wait policy, glossary biasing from slides, mixer-feed requirement in venue contract; dubbed audio phase 2 for top-4 languages. Gate launch on a rehearsal event: lag p95 ≤3s, term accuracy ≥92%, caption stability violations &lt;1/minute.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
+<ul>
+<li><strong>End-to-end speech-to-speech translation model.</strong> Wins on prosody/naturalness for dubbed audio and languages with scarce text MT. Loses today on controllability: no glossary enforcement, harder caption extraction, quality varies sharply by language pair, and debugging a bad translation has no intermediate transcript.</li>
+<li><strong>Human interpreters + ASR captions in source language only.</strong> Wins for flagship moments (CEO keynote, legal/regulatory content) where error cost is reputational. Loses on coverage economics: $900/language/hour × 12 × 6 tracks is $65k/hour.</li>
+</ul>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x viewers (800k) inference cost barely moves — pipelines scale with tracks×languages, not viewers; CDN caption fan-out is the scaling item and it is cheap text. At 10x tracks/languages (60 tracks, 30 languages = 1,800 MT streams ≈ 270 GPUs) scheduling and per-pair quality monitoring dominate; low-resource pairs need quality gates before being offered, not after complaints.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Streaming ASR</td><td>Transcribe Streaming</td><td>Speech-to-Text streaming</td><td>Azure Speech streaming</td></tr>
+<tr><td>MT</td><td>Translate / SageMaker custom</td><td>Translation API / Vertex custom</td><td>Translator / custom models</td></tr>
+<tr><td>Dubbed TTS</td><td>Polly neural</td><td>Text-to-Speech</td><td>Azure Neural TTS</td></tr>
+<tr><td>Fan-out</td><td>CloudFront + IVS</td><td>Cloud CDN + Live Stream API</td><td>Front Door + partner live ingest (Azure Media Services retired 2024; verify current docs)</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Custom MT models per pair (fine-tuned on domain data) beat generic APIs on jargon; keep the pipeline model-agnostic per language pair.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Translating ASR partials immediately: revisions flicker, verb-final languages break; commit policy is a product feature.</li>
+<li>Room-mic audio instead of mixer feed: echo/reverb halves ASR accuracy; fix at the venue contract, not in ML.</li>
+<li>Product names translated literally or mangled; glossary biasing plus do-not-translate list.</li>
+<li>Hallucinated captions during applause/silence; confidence gating and explicit non-speech tags.</li>
+<li>One lag target for all language pairs; SOV targets need longer waits — set per-pair budgets.</li>
+<li>Evaluating quality offline on clean audio; pilot on real venue recordings with PA echo.</li>
+<li>Mid-stream joiners getting no context; caption history buffer (last 60s) per language.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Speaker code-switches mid-sentence?</strong> Language ID per segment; ASR model with multilingual mode for panels; MT source language switches per committed segment.</p>
+<p><strong>Profanity/slur in Q&amp;A?</strong> Caption policy filter per target culture, applied at render; source transcript retained unfiltered for moderation.</p>
+<p><strong>Lag spikes during applause bursts?</strong> ASR endpointing stalls; force-commit timer caps hold at 1.8s, captions catch up within one phrase.</p>
+<p><strong>Dubbed audio voice cloning of speaker?</strong> Consent and rights first; default is a neutral TTS voice labelled as AI dub. Cloning only with explicit speaker agreement.</p>
+<p><strong>Quality regression for one pair after model update?</strong> Per-pair canary on recorded rehearsal set; pin model versions per pair, roll back independently.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Lag budget by stage; wait policy as quality dial quantified — 25 pts</li>
+<li>Fan-out economics: ASR once, MT per language — 20 pts</li>
+<li>Glossary biasing and venue-audio realism — 20 pts</li>
+<li>Caption stability/confidence fallback UX — 15 pts</li>
+<li>Alternates with coverage economics — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0034-video-understanding-search-inside-1m-hours-of-video.html'>&larr; Video Understanding: Search Inside 1M Hours of Video</a><a class='next' href='0036-ai-product-imagery-for-e-commerce-catalogues.html'>AI Product Imagery for E-Commerce Catalogues &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Live translation is a lag-versus-quality trade: wait about 1.2 seconds for clause boundaries and you recover most of offline translation quality inside a 3-second total lag. Architecturally, ASR runs once per track and fans out to twelve small text-translation streams, so the whole event costs roughly $36 an hour in GPUs — fifty cents per language-hour against $900 for human interpreters. Glossary biasing from the slides fixes product names, a clean mixer feed fixes the audio, and committed captions never flicker. Humans stay for flagship moments; machines cover every track and language."</p></article><nav class='pager'><a href='0034-video-understanding-search-inside-1m-hours-of-video.html'>&larr; Video Understanding: Search Inside 1M Hours of Video</a><a class='next' href='0036-ai-product-imagery-for-e-commerce-catalogues.html'>AI Product Imagery for E-Commerce Catalogues &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#latency-budget-p95-per-language-pipeline'>Latency budget (p95, per language pipeline)</a><a class='toc-3' href='#capacity-and-cost-maths'>Capacity and cost maths</a><a class='toc-3' href='#quality-mechanics'>Quality mechanics</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

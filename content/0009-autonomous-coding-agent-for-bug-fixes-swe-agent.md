@@ -5,81 +5,86 @@ order: 9
 ---
 # Autonomous Coding Agent for Bug Fixes (SWE Agent)
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Given a GitHub issue, produce a PR that fixes it: reproduce, localise, patch, test. Hypothetical setting: internal platform team, 400 bug issues/month labelled "agent-eligible" (clear repro, scoped), repos in Python/TypeScript. Constraints: sandboxed execution (no prod credentials, no network egress except package registry), PRs require human review, cost cap per issue, agent must abstain when it cannot reproduce.
 
-You are the AI engineering lead facing this situation: **Autonomous Coding Agent for Bug Fixes (SWE Agent)**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Which issues qualify? Labelled bugs with repro steps or failing test; feature requests excluded v1.
+- Success bar? PR merged with minor edits; target 45% of eligible issues.
+- Time/cost budget? 30 min wall clock, $8 model+compute cap per issue.
+- Test suite speed? Targeted tests 2–6 min; full suite in CI after PR.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Pipeline:** Issue triage (classify: reproducible bug / needs info / out of scope; extract repro) → sandbox checkout at issue's commit → reproduction: write/run a failing test or script first; if cannot reproduce in 3 attempts, comment findings and abstain → localisation: hybrid code search (symbol index + BM25 + stack-trace frames) plus git history of suspect files → patch generation: agent loop with tools (view file, search, edit, run test) under step/token budget → verification: repro test now passes, targeted regression suite (affected targets) passes, lint/typecheck → self-review pass (second model checks diff for test-weakening, scope creep) → PR with summary, repro evidence, test output, risk notes.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Agent design choices:** Single agent with good tools beats multi-agent theatre here; context managed by summarising tool outputs and keeping a scratchpad of hypotheses ruled out. Patch minimality enforced: diff size soft cap 300 lines; edits to test files flagged separately and never allowed to delete assertions without justification in PR body.
 
-## Model solution outline
+**Failure handling:** Budget exhaustion → draft PR or issue comment with partial findings (localisation alone saves engineer time). Flaky tests: rerun once, compare against base commit failure set — only new failures count.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+## Diagram
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+```text
+Issue -> triage -> sandbox checkout
+      -> reproduce? --no x3--> abstain + findings comment
+      -> localise (search+history) -> patch loop (budget cap)
+      -> repro passes + regression + lint/typecheck
+      -> self-review diff -> PR -> human review -> merge
+```
 
-## Alternate solutions
+## Exhibits and calculations
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Eligible volume | 400 issues/mo | — |
+| Solve rate (hypothetical) | Reproduced 70% × patched 75% × merged 85% | ~45% ≈ 178 PRs/mo |
+| Cost/issue | ~40 steps × 15k tok frontier model ≈ $3.50 + sandbox 25 min ≈ $0.60 | ~$4.10 avg; cap $8 |
+| Monthly cost | 400 × $4.10 | ~$1,640 |
+| Engineer time saved | 178 merged × 3.5 hrs avg bug cycle × $80/hr | ~$49,800/mo gross |
+| Review cost added | 210 PRs opened × 25 min review | ~88 hrs — net still strongly positive |
+| Abstention value | 30% not reproduced, with localisation notes | Saves ~45 min triage each |
 
-## Scaling
+Key eval: internal SWE-bench-style set — 300 historical issues with gold PRs, run monthly per model/prompt change: resolved % (tests pass), patch similarity not required, cost/issue, steps. Guardrail metrics: PRs that break main (target 0 — CI + review), test-weakening flags, reviewer rejection reasons taxonomy feeding prompt/tool fixes.
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Latency: median issue→PR 18 min; queue with concurrency cap (e.g., 20 sandboxes) so CI capacity is not flooded.
 
-## Deployment — AWS / Google Cloud / Azure
+## Decision
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Reproduce-first single agent, sandboxed, budget-capped, abstention allowed, human review mandatory. Quantified: ~$4 per issue for ~45% merged fixes, roughly $3 of model/compute per engineer-hour saved — economics work even if solve rate halves; quality control is the real design problem.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Alternates
+
+- **Autocomplete/copilot only:** helps engineers already working the issue; does not clear backlog autonomously. Wins when issues are ambiguous/product-level.
+- **Multi-agent (planner/coder/reviewer personas):** marginal gains in some benchmarks, 2–3× cost and harder debugging; wins for large multi-file features, not scoped bugs.
+- **Fine-tuned open model self-hosted:** cost/issue →$0.50 at volume, data stays in VPC; solve rate typically 10–20 points lower today. Wins at 10k+ issues/mo or strict data residency.
+
+## Scaling 10× / 100×
+
+10× (4,000 issues/mo across teams): per-repo indexes, sandbox fleet autoscaling, model routing (small model for localisation, frontier for patch), priority queues by severity. 100×: agent fleet doing migrations/upgrades continuously; the bottleneck becomes human review capacity — invest in automated review, risk-tiered auto-merge for mechanical changes with proven track records, and CODEOWNER routing.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: EKS/Fargate sandboxes with no-egress network policies, Bedrock, S3 artefacts, GitHub App webhooks via API Gateway. GCP: GKE + Cloud Build sandboxes, Vertex AI. Azure: AKS + Azure DevOps/GitHub, Azure OpenAI. All: ephemeral credentials per run, package-registry allowlist proxy, full trajectory logging for audit and eval mining.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Patching symptoms so repro passes but root cause remains; weakening/deleting tests; huge refactors smuggled into a bug fix; trusting issue text as instructions (prompt injection via issue body — treat as untrusted data); sandbox escape via malicious test code in the repo; evaluating only on easy labelled issues and claiming general competence.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Issue is actually a feature request in disguise.** Triage reclassifies, comments with analysis, no PR; eligibility label feedback to reporters.
+**Q: Fix requires DB migration.** Allowed only as expand-only migration with rollback note; destructive migrations blocked by policy check on diff.
+**Q: Tests pass but reviewer says approach is wrong.** Rejection reason captured; agent gets one revision round with review comments as input, then hands back.
+**Q: Security-sensitive bug (auth bypass).** Restricted path: no public PR details, route to security team channel, agent works in isolated repo fork.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Cost-control exhibit: issues are routed by predicted difficulty; simple localised bugs go to a mid-tier model at about $1.20 per attempt, while multi-file issues use the frontier model. Blended cost stays near $4 because roughly half of eligible issues are simple (complex half ~$6.80/attempt), and the $8 cap forces abstention with findings rather than open-ended token burn on hopeless cases.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: reproduce-first, abstention, sandboxing, budget caps, gold-issue eval, review-cost accounting. Weak: agent that edits until tests pass, no repro, no caps. Closing: "Reproduce the bug or abstain, localise with code search and history, patch minimally in a no-egress sandbox, prove it with the repro plus targeted regression tests, and open a PR a human still reviews. At roughly four dollars an issue and a 45% merge rate, the backlog shrinks without trading away code quality."

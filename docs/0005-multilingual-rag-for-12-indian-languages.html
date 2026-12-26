@@ -73,73 +73,70 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="multilingual-rag-for-12-indian-languages">Multilingual RAG for 12 Indian Languages</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Multilingual RAG for 12 Indian Languages</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Citizen-services assistant answering in Hindi, Bengali, Telugu, Marathi, Tamil, Urdu, Gujarati, Kannada, Malayalam, Odia, Punjabi and Assamese (plus English), over scheme guidelines, FAQs and forms that exist mostly in English/Hindi. Users mix scripts (Roman Hindi/Hinglish is common), ask by voice, and need exact eligibility numbers. Hypothetical: 5M queries/month, p95 &lt;3s text, answer in the user's language and script, citations to source documents.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Source language coverage? 70% English, 25% Hindi, 5% other — so cross-lingual retrieval is mandatory, not translation of the whole corpus upfront.</li>
+<li>Script expectations? Reply in native script, but mirror Roman script if the user typed Roman.</li>
+<li>Voice share? 40% voice notes; ASR errors compound retrieval errors.</li>
+<li>Which languages are low-resource here? Assamese/Odia have far less training data; quality will differ by language and must be measured per language.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Language handling:</strong> Script + language ID on input (fastText-style classifier, handles Romanised text), transliteration normalisation for indexing (Roman Hindi → Devanagari canonical form kept alongside original). Query kept in original language for retrieval — modern multilingual embeddings (e.g., BGE-M3 / multilingual E5 class) map all 12 languages into one vector space, so a Tamil query retrieves English chunks directly.</p>
+<p><strong>Retrieval:</strong> Single multilingual hybrid index (BM25 per-language analysers + shared vectors), reranker multilingual. Chunking preserves tables of eligibility/income thresholds as structured text; numbers/dates also extracted to fields so generation copies them exactly.</p>
+<p><strong>Generation:</strong> Answer in user's language, grounded in retrieved passages, citations shown with source title (translated) + original snippet on tap. Glossary enforcement: scheme names, legal terms kept in official form with transliteration. A per-language quality gate: if retrieval confidence low for low-resource languages, fall back to Hindi/English answer with a notice rather than fluent nonsense.</p>
+<p><strong>Voice:</strong> Streaming ASR per language (IndicWhisper-class models), confidence-scored; low-confidence transcripts trigger a clarifying repeat-back for numbers ("₹2 lakh income — correct?").</p>
+<p><strong>Eval:</strong> Native-speaker labelled sets, minimum 300 queries/language, measuring retrieval recall@8, answer correctness, and script appropriateness separately per language — aggregate metrics hide Assamese failures behind Hindi volume.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>User (12 Indic langs + Roman script) -&gt; LID/script detect
+      -&gt; transliteration normalise -&gt; multilingual embedding
+                                          |
+                              [Shared hybrid index]
+                               BM25 per-lang + vectors
+                                          v
+                              rerank -&gt; generate in
+                              user language/script
+                                          |
+                    low confidence -&gt; Hindi/English + notice
+Voice: streaming ASR -&gt; same path -&gt; TTS sentence stream</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Corpus</td><td>800k docs × 8 chunks</td><td>6.4M chunks; embedding ~$51 one-off</td></tr>
+<tr><td>Token inflation</td><td>Indic scripts tokenise 2–4× English per word on many tokenisers</td><td>Hindi answer 300 words ≈ 900–1,200 tokens vs 400 English</td></tr>
+<tr><td>Cost/query</td><td>5k context + 800 output tokens, mid-tier model</td><td>~$0.02 text; voice adds ASR $0.006/min ≈ $0.004</td></tr>
+<tr><td>Monthly</td><td>5M queries × ~$0.022 blended</td><td>~$110k/mo; small-model routing for top FAQs cuts ~35%</td></tr>
+<tr><td>Recall gap (hypothetical)</td><td>recall@8: Hindi 90%, Tamil 86%, Assamese 74%</td><td>Assamese needs query translation augmentation</td></tr>
+<tr><td>Translation augmentation</td><td>Translate corpus titles/summaries into 4 weakest languages</td><td>+recall 74%→83% for ~$8k one-off</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Decision maths: translating the full corpus into 12 languages = 6.4M chunks × 12, stale on every update, and translation errors become ground truth. Cross-lingual retrieval + generate-in-language avoids that; targeted augmentation only where measured recall lags.</p>
+<p>Latency: LID 20ms, retrieval 250ms, rerank 300ms, generation streaming; voice adds ASR partials so perceived latency stays &lt;2s to first audio with TTS sentence streaming.</p>
+<h2 id="decision">Decision</h2>
+<p>One multilingual index, cross-lingual retrieval, generation in the user's language/script, per-language eval gates, augmentation only for measured weak languages. Quantified: avoids 12× corpus duplication, ~$0.022/query, with explicit recall floors per language (≥80% or the language launches with fallback behaviour).</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Translate everything into English, answer, translate back:</strong> strong retrieval, but double translation mangles numbers, names and honorifics, adds 600ms+; wins when corpus is small and languages are 2–3.</li>
+<li><strong>Separate index/model per language:</strong> best per-language tuning, 12× operational burden, sparse data for low-resource languages; wins for Hindi-only scale products.</li>
+<li><strong>English-only with UI translation:</strong> cheapest, fails the actual user need and trust.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (50M queries/mo): cache top scheme FAQs per language (head-heavy: top 200 intents = 55% volume), fine-tune a small multilingual model on accepted answers, regional ASR/TTS capacity. 100×: dialect handling (Bhojpuri, Rajasthani as spoken variants), offline/IVR channels for feature phones, and federated corpora per state government — governance, not modelling, becomes the constraint.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Bedrock multilingual models, OpenSearch, Transcribe (limited Indic coverage — check per language), Polly voices. GCP: Vertex AI, Translation API, Speech-to-Text with Indic models, strong regional presence in Mumbai/Delhi. Azure: Azure OpenAI, AI Search, Speech service with broad Indic voices. Data residency: keep citizen data in India regions (ap-south-1 / asia-south1 / Central India) regardless of cloud.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0004-real-time-news-rag-with-60-second-freshness.html'>&larr; Real-Time News RAG With 60-Second Freshness</a><a class='next' href='0006-codebase-q-a-and-change-assistant-for-a-monorepo.html'>Codebase Q&amp;A and Change Assistant for a Monorepo &rarr;</a></nav>
+<p>Evaluating in aggregate; Roman-script users forced into Devanagari; numbers converted wrongly between lakh/crore and million; honorific/register errors destroying trust; ASR silently mishearing income figures; machine-translated corpus treated as authoritative over the English original.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: User code-switches mid-sentence.</strong> LID at sentence level; retrieve with the full mixed query (embeddings handle it), reply in the dominant language/script.</p>
+<p><strong>Q: Assamese recall stays below floor.</strong> Augment with translated summaries, add Assamese BM25 analyser tuning, human-reviewed FAQ pack for top 100 intents; launch gated, not silent.</p>
+<p><strong>Q: Scheme rules changed yesterday.</strong> Source versioning + effective-date metadata; answers cite the version and date, stale chunks tombstoned.</p>
+<p><strong>Q: User asks in Urdu script but sources use Hindi terms.</strong> Glossary mapping for scheme vocabulary across scripts; keep official names untranslated.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Script exhibit: a user typing 'mera ration card kab banega' in Roman Hindi receives a Roman-Hindi answer citing the state portal guideline, while the same question in Devanagari receives Devanagari. Retrieval uses both original and transliterated forms, so script choice does not change which guideline is found; eval slices report recall separately for Roman and native script per language.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: cross-lingual retrieval rationale, per-language metrics, script mirroring, number fidelity, voice error handling. Weak: "translate to English and back" with aggregate accuracy. Closing: "One multilingual index so a Tamil question retrieves the English guideline directly, answers generated in the user's language and script, numbers copied from structured fields, and a recall floor enforced per language — augmenting only where measurement shows weakness. That serves all twelve languages at about two cents a query without maintaining twelve translated corpora."</p></article><nav class='pager'><a href='0004-real-time-news-rag-with-60-second-freshness.html'>&larr; Real-Time News RAG With 60-Second Freshness</a><a class='next' href='0006-codebase-q-a-and-change-assistant-for-a-monorepo.html'>Codebase Q&amp;A and Change Assistant for a Monorepo &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

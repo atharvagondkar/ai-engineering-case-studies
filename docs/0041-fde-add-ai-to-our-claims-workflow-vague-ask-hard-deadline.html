@@ -73,73 +73,93 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="fde-add-ai-to-our-claims-workflow-vague-ask-hard-deadline">FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>You are the forward deployed engineer at a mid-size insurer. The COO says: "Add AI to our claims workflow — board demo in <strong>6 weeks</strong>, renewal depends on it." No scope, no metric. Discovery access: claims ops lead, 2 adjusters, read-only data warehouse. Known facts: 18,000 claims/month, average handling time 11 days, adjuster cost $46/hr loaded, customer complaints centre on silence during assessment. Objective: convert a vague ask into a scoped, measurable deployment that demos honestly at week 6 and survives contact with production after.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Where do adjuster hours actually go? <em>To measure in week 1: shadowing + warehouse timestamps. Assumption to test: document chasing and status updates dominate, not assessment judgement.</em></li>
+<li>What must never be automated? <em>Coverage denial decisions and payment release — human-owned, regulator-sensitive.</em></li>
+<li>What data can we touch? <em>Claims documents, emails, policy system read APIs; no training on customer data.</em></li>
+<li>What does the board need to see? <em>A working slice on real (anonymised) claims with measured impact, not a mockup.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
+<p>Week 1 discovery with numbers, week 2 scope decision with the COO using an opportunity sizing exhibit, weeks 3–5 build one narrow slice end-to-end, week 6 demo + rollout plan. The FDE skill is refusing to build "AI for claims" and instead selling a specific workflow with a metric, while keeping the sponsor's board moment intact.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Claims 18k/mo -&gt; week-1 measurement (80 min/claim)
+      -&gt; target slice: intake + status updates (25 min)
+      -&gt; v1: classify/extract docs, draft updates,
+             evidence summary (adjuster approves)
+      -&gt; pilot 12 adjusters vs control, minutes/claim
+      -&gt; board demo week 6: pilot metrics, guardrails
+Out of scope: coverage decisions, payments, autonomous chat</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="opportunity-sizing-hypothetical-from-week-1-measurement">Opportunity sizing (hypothetical, from week-1 measurement)</h3>
+<div class='table-wrap'><table><thead><tr><th>Workflow step</th><th>Adjuster min/claim</th><th>Volume driver</th><th>Automation potential</th><th>Risk</th></tr></thead><tbody>
+<tr><td>Document intake/classification</td><td>14</td><td>5.2 docs/claim</td><td>High — classify, extract, chase missing</td><td>Low</td></tr>
+<tr><td>Status updates to customers</td><td>11</td><td>3.1 contacts/claim</td><td>High — drafted, adjuster-approved</td><td>Low</td></tr>
+<tr><td>Coverage assessment</td><td>38</td><td>Judgement</td><td>Assist only — summarise evidence</td><td>High</td></tr>
+<tr><td>Reserve/payment processing</td><td>17</td><td>System work</td><td>Medium — pre-fill, human release</td><td>Medium</td></tr>
+<tr><td><strong>Total</strong></td><td><strong>80 min</strong></td><td>18,000 claims/mo</td><td></td><td></td></tr>
+</tbody></table></div>
+<pre><code>Adjuster capacity   18,000 claims x 80 min = 24,000 hrs/month
+                    at $46/hr = $1.10M/month handling cost
+Target slice        intake + status updates = 25 min/claim
+                    automate/deflect 60% -&gt; save 15 min/claim
+                    = 4,500 hrs/month = $207k/month capacity value
+Cycle time          document-chasing delays add ~3.5 days of the 11;
+                    same-day missing-doc requests cut ~2 days</code></pre>
+<h3 id="scoped-v1-weeks-3-5">Scoped v1 (weeks 3–5)</h3>
 <ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
+<li><strong>Intake copilot:</strong> classify incoming documents (accuracy target ≥95% on 8 doc types), extract key fields, auto-generate missing-document request drafts. Adjuster approves sends in v1.</li>
+<li><strong>Status-update drafting:</strong> from claim timeline, draft customer update in approved tone; adjuster edits/sends. Measure edit distance and send rate.</li>
+<li><strong>Evidence summary for assessment:</strong> one-page claim summary with citations to documents — assistive only, no recommendation on coverage.</li>
 </ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Explicitly out of scope for v1: coverage decisions, payment, customer-facing autonomous chat. Each in-scope item has an eval: classification accuracy on 1,000 labelled docs, extraction field accuracy ≥98% for amounts/dates, draft acceptance rate ≥60% with minor edits, handling-time delta on pilot team vs control.</p>
+<p>Pilot design: 12 adjusters (one team, ~1,200 claims/month) vs matched control team, 3 weeks, primary metric minutes/claim from system timestamps, guardrails complaint rate and reopen rate. Demo at week 6 shows pilot metrics, not cherry-picked examples: "15 minutes saved per claim on intake+updates, 2 days cycle-time reduction on pilot cohort, denial decisions untouched."</p>
+<p><strong>Recommendation to COO (week 2):</strong> approve the narrow slice with the sizing exhibit; board story is capacity + cycle time with guardrails, expansion path to assessment assistance in phase 2 contingent on pilot gates.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Customer-facing claims chatbot first.</strong> Wins if contact-centre cost is the burning platform and intents are simple (status, document upload). Loses here: root cause is internal document chasing; a chatbot over a slow back office answers "still processing" faster, and board demo risk is high.</li>
+<li><strong>Full assessment automation.</strong> Wins only with years of labelled outcomes, regulator engagement, and tolerance for denial-error risk. Loses catastrophically as a 6-week v1: unmeasurable, unapprovable, and one wrong denial in the demo ends the renewal.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>Pilot 12 adjusters → 180 adjusters: intake classification scales with document volume (93,600 docs/month; extraction cost ~$0.04/doc ≈ $3.7k/month), but adjuster trust and exception queues scale with people — train team leads, publish accuracy by doc type, keep approval step until acceptance &gt;80% for 4 straight weeks. Phase 2 (assessment evidence, reserve pre-fill) reuses intake extractions; do not rebuild.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Document AI</td><td>Textract + Bedrock</td><td>Document AI + Vertex AI</td><td>Document Intelligence + Azure OpenAI</td></tr>
+<tr><td>Workflow</td><td>Step Functions</td><td>Workflows</td><td>Durable Functions</td></tr>
+<tr><td>Integration</td><td>PrivateLink to claims system</td><td>VPC-SC/interconnect</td><td>ExpressRoute</td></tr>
+<tr><td>Eval/logging</td><td>S3 + Athena, CloudWatch</td><td>BigQuery, Cloud Monitoring</td><td>Log Analytics</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Deploy inside the customer's cloud boundary from day one; FDE prototypes that live on vendor laptops die in security review.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Accepting the vague ask and building a demo that cannot become production.</li>
+<li>Automating the highest-risk step (denials) because it demos dramatically.</li>
+<li>Measuring demo applause instead of minutes/claim against a control team.</li>
+<li>Skipping adjuster shadowing; the workflow in the SOP is not the workflow in reality.</li>
+<li>Promising board numbers before week-1 measurement; sizing exhibit must carry assumption labels.</li>
+<li>No named customer owner for eval data and approval queues after you leave.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>COO insists on the chatbot for the board?</strong> Show sizing: chatbot deflects contacts but cycle time and adjuster minutes do not move; offer status-drafting demo with real metrics plus a chatbot roadmap phase. Trade demo theatre for renewal substance.</p>
+<p><strong>Adjusters resist, fearing replacement?</strong> Pilot volunteers, approval step retained, savings framed as backlog/cycle-time, publish acceptance metrics with adjuster feedback loop into prompts.</p>
+<p><strong>Classification accuracy 88%, below 95% target?</strong> Narrow doc types to top 5 (82% of volume), human review queue for low confidence, re-measure; scope cut beats quality fudge.</p>
+<p><strong>Data access delayed by security?</strong> Week-1 fallback: anonymised sample extracts + synthetic docs for build, contract clause for pilot data; escalate via sponsor with demo-date impact stated plainly.</p>
+<p><strong>Board asks ROI?</strong> $207k/month capacity value at full rollout vs build/run cost; pilot-measured minutes, not vendor benchmarks.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Vague ask converted to scoped slice with sizing exhibit — 25 pts</li>
+<li>Risk boundary: denials/payments human-owned — 20 pts</li>
+<li>Pilot vs control with minutes/claim primary metric — 20 pts</li>
+<li>Demo honesty: measured pilot metrics — 15 pts</li>
+<li>Stakeholder handling (COO, adjusters, security) — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0040-internal-ai-platform-governance-without-slowing-teams.html'>&larr; Internal AI Platform: Governance Without Slowing Teams</a><a class='next' href='0042-fde-agent-across-legacy-crm-erp-and-itsm-with-messy-data.html'>FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"'Add AI to claims' is not a scope, so week one measures where adjuster time goes: 80 minutes a claim, of which intake and status updates are 25 minutes and low-risk. Automating 60% of that slice saves about 15 minutes a claim — $207k a month in capacity at full rollout — and cuts two days of document-chasing from an 11-day cycle. V1 is intake classification, missing-document drafts, status-update drafting and evidence summaries, all adjuster-approved; coverage denials stay human. Twelve adjusters pilot against a control team, and the board sees measured minutes saved, not a mockup. That is a demo that renews."</p></article><nav class='pager'><a href='0040-internal-ai-platform-governance-without-slowing-teams.html'>&larr; Internal AI Platform: Governance Without Slowing Teams</a><a class='next' href='0042-fde-agent-across-legacy-crm-erp-and-itsm-with-messy-data.html'>FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#opportunity-sizing-hypothetical-from-week-1-measurement'>Opportunity sizing (hypothetical, from week-1 measurement)</a><a class='toc-3' href='#scoped-v1-weeks-3-5'>Scoped v1 (weeks 3–5)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

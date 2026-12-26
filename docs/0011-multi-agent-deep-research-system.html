@@ -73,73 +73,68 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="multi-agent-deep-research-system">Multi-Agent Deep Research System</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Multi-Agent Deep Research System</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Build a "deep research" product: user asks a complex question ("should we enter the Indonesian EV charging market?"), system spends 5–20 minutes browsing 50–200 sources and returns a structured, cited report with tables and a recommendation. Hypothetical scale: 30k reports/day, willingness-to-pay implies cost/report must stay under $1.50, citation accuracy is the brand — one fabricated reference is a public failure.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Sources: public web only, or user documents too? Web + uploaded docs + licensed databases (filings, patents) via connectors.</li>
+<li>Depth tiers? Quick (2 min), Standard (8 min), Deep (20 min) with explicit budgets.</li>
+<li>Output: report with citations, plus source list and confidence notes; exportable.</li>
+<li>Freshness: search index minutes old; pages fetched live for citation fidelity.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Orchestrator–worker design:</strong> A lead planner decomposes the question into 6–12 sub-questions with a research plan the user can see/edit. Parallel worker agents each own a sub-question: iterative search → fetch → extract claims with source spans → return a compact evidence brief (claims, citations, contradictions, gaps), not raw pages. The lead synthesises briefs into the report; a verifier agent checks every cited claim against its fetched source span (entailment), flags unsupported sentences for rewrite or removal. A gap-check loop: synthesis identifies unanswered sub-questions → one more worker round, budget permitting.</p>
+<p><strong>Why workers return briefs:</strong> Context economics. 150 pages × 4k tokens = 600k tokens if stuffed into one context, with attention diluted; briefs compress ~20:1 while preserving citation pointers to exact spans stored in an evidence store. Workers run in parallel, so wall-clock is set by the slowest sub-question, not the sum.</p>
+<p><strong>Search/fetch layer:</strong> Multiple search providers for coverage, fetcher with readability extraction, PDF/table parsing, paywall/robots respect, per-domain rate limits, cache of fetched pages (TTL by source type). Source quality scoring: primary/official &gt; reputable media &gt; blogs/forums; scoring shown in report appendix, and low-quality sources cannot be sole support for a key claim.</p>
+<p><strong>Budget controller:</strong> Token, search-call, fetch and time budgets per tier enforced in code; workers degrade gracefully (fewer sources, shallower iteration) rather than dying mid-report. Progress streamed to UI (plan, sources found, sections drafting).</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Question -&gt; lead planner -&gt; 6-12 sub-questions
+                  |
+      +-----------+-----------+-----------+
+      v           v           v           v
+  [Worker]    [Worker]    [Worker]    [Worker]  (parallel)
+  search/fetch/extract claims+spans -&gt; evidence briefs
+      +-----------+-----------+-----------+
+                  v
+      synthesis -&gt; verifier (claim vs span)
+                  | unsupported / gaps
+                  v
+            rewrite / one more worker round</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Worker cost</td><td>10 workers × 12 steps × 9k tok avg, mid model $1.25/$5 per 1M blended ~$2</td><td>~$2.16 → too high; route workers to small model, lead/verifier frontier</td></tr>
+<tr><td>Optimised cost</td><td>Workers small model ($0.40 blended): $0.43 + lead synthesis 60k tok frontier $0.35 + verifier $0.20 + search/fetch APIs $0.25</td><td>~$1.23/report Standard</td></tr>
+<tr><td>Daily cost</td><td>30k × $1.23</td><td>~$37k/day ≈ $1.1M/mo</td></tr>
+<tr><td>Latency</td><td>Workers parallel: p50 worker 3.5 min + synthesis/verify 2 min</td><td>~6 min Standard p50, 11 min p95</td></tr>
+<tr><td>Citation check</td><td>~120 claims/report, verifier entailment per claim batched</td><td>Unsupported-claim rate target &lt;2% post-verify</td></tr>
+<tr><td>Cache value</td><td>Fetched-page cache hit 35% on popular topics</td><td>Search/fetch spend cut ~1/3</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Eval: 200 research questions with expert-written reference reports; scoring rubric (coverage, factual accuracy via claim sampling, citation precision, synthesis quality) by human graders monthly + automated claim-check on every report. Adversarial set: questions where top search results are SEO spam or contradictory; system must surface disagreement, not pick the loudest source.</p>
+<p>Quality lever quantified (hypothetical A/B): verifier pass cuts unsupported claims 7.8%→1.6% for +$0.20/report and +40s — clearly worth it; a second gap-fill round adds coverage +4 points for +$0.35 — worth it only on Deep tier.</p>
+<h2 id="decision">Decision</h2>
+<p>Planner + parallel evidence workers + synthesis + claim verifier, tiered budgets, model routing by role. Quantified: ~$1.23/report and ~6 minutes at Standard tier, with verification buying a 5× reduction in unsupported claims.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Single agent, long context, sequential browsing:</strong> simpler, 3–4× slower, context pollution degrades synthesis; wins for Quick tier / simple questions — route by complexity classifier.</li>
+<li><strong>RAG over a pre-indexed web corpus:</strong> fast and cheap, stale and coverage-limited, citations to snippets not fetched pages; wins for news-style Q&amp;A, not research reports.</li>
+<li><strong>Human analyst marketplace:</strong> highest quality, $200–2,000/report and days of latency; wins for board-level decisions — offer as escalation tier.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (300k reports/day): search/fetch infrastructure and provider rate limits dominate; negotiate bulk APIs, expand page cache, precompute research on trending topics. Worker fleet is embarrassingly parallel. 100×: personalised research agents running continuously (monitoring competitors/markets), proprietary data connectors become the moat, and cost/report must fall 10× via distilled worker models — research becomes a subscription utility.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Step Functions/ECS worker fleet, Bedrock model routing, OpenSearch evidence store, S3 report artefacts. GCP: Cloud Run jobs, Vertex AI, BigQuery usage analytics. Azure: Container Apps jobs, Azure OpenAI, AI Search. All: egress controls for fetcher (SSRF protection), per-user data isolation for uploaded docs, audit trail of sources per report.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0010-mcp-tool-platform-for-internal-agents.html'>&larr; MCP Tool Platform for Internal Agents</a><a class='next' href='0012-real-time-voice-agent-for-customer-support-calls.html'>Real-Time Voice Agent for Customer Support Calls &rarr;</a></nav>
+<p>Fabricated or misattributed citations; workers echoing the same underlying wire article as "independent" confirmation; SEO/content-farm sources treated as evidence; synthesis smoothing over genuine expert disagreement; budget blowout on vague questions (clarify scope first); stale pages cited for current facts without dates.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Sources fundamentally disagree on market size.</strong> Report range with methodologies compared, recommend which to trust and why; never average incompatible numbers.</p>
+<p><strong>Q: User uploads confidential docs.</strong> Evidence store tenant-isolated; web workers never see doc content; synthesis cites docs and web separately labelled.</p>
+<p><strong>Q: Report needed in 90 seconds.</strong> Quick tier: 3 workers, small models, fewer sources, explicit "preliminary" labelling with upgrade path.</p>
+<p><strong>Q: A cited page changes after report delivery.</strong> Store fetched snapshot hash + excerpt; citations resolve to the snapshot, with live link secondary.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: evidence-brief compression, parallel workers, claim-level verification, budget tiers, source-quality scoring. Weak: one agent browsing sequentially into a giant context. Closing: "Plan the research, fan out parallel workers that return cited evidence briefs instead of raw pages, synthesise centrally, then verify every claim against its source before delivery. Model routing by role keeps a standard report near $1.20 and six minutes, and the verifier is what makes the citations trustworthy enough to act on."</p></article><nav class='pager'><a href='0010-mcp-tool-platform-for-internal-agents.html'>&larr; MCP Tool Platform for Internal Agents</a><a class='next' href='0012-real-time-voice-agent-for-customer-support-calls.html'>Real-Time Voice Agent for Customer Support Calls &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

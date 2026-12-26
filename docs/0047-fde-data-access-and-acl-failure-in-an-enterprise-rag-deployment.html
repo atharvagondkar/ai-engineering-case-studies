@@ -73,73 +73,93 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="fde-data-access-and-acl-failure-in-an-enterprise-rag-deployment">FDE: Data Access and ACL Failure in an Enterprise RAG Deployment</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>FDE: Data Access and ACL Failure in an Enterprise RAG Deployment</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Enterprise RAG over 1.4M internal documents for 9,000 employees, launched 5 weeks ago. A user reports the assistant summarised an <strong>executive compensation document</strong> they should not access. Security wants the system shut down; the sponsor wants it kept up. You are the FDE. Objective: determine blast radius, contain, fix ACL architecture, and re-earn the right to operate. Constraints: documents have per-space and per-document ACLs in source systems; identity via SSO groups; legal/HR sensitivity around compensation data.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>One document or systemic? <em>Unknown at report time; assume systemic until logs prove otherwise.</em></li>
+<li>How are ACLs enforced today? <em>Assumed flaw: ACL checked at ingestion into metadata, but group membership cached 24h and one connector defaulted missing ACLs to "all employees".</em></li>
+<li>Who accessed what? <em>Query/retrieval logs exist with user IDs and chunk IDs — verify completeness first.</em></li>
+<li>Regulatory/HR notification duties? <em>Customer security/legal decide; FDE supplies facts fast.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
+<p>Treat as a security incident, not a bug: contain (restrict sensitive collections), scope from logs (who retrieved what), fix enforcement at retrieval time with fresh identity, prove with adversarial ACL tests, re-enable in stages. Trust is rebuilt with evidence, not assurances.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Report: comp doc summarised -&gt; disable HR collections (T+1h)
+      -&gt; log scope: restricted retrievals by unauthorised users
+      -&gt; root cause: connector default-open + stale group cache
+Fix: ingestion fail-closed (missing ACL -&gt; quarantine)
+     per-chunk ACL + current-group query filter (&lt;=5 min)
+     post-retrieval ACL drop before prompt
+     purge/re-index 3,800 docs + adversarial ACL eval (0 leaks)</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="containment-and-scoping-first-24h">Containment and scoping (first 24h)</h3>
+<div class='table-wrap'><table><thead><tr><th>Step</th><th>Action</th></tr></thead><tbody>
+<tr><td>T+1h</td><td>Disable retrieval for HR/compensation collections; keep general collections live; preserve logs</td></tr>
+<tr><td>T+4h</td><td>Log analysis: all retrievals of restricted chunks by users outside authorised groups since launch</td></tr>
+<tr><td>T+8h</td><td>Root-cause: connector default + stale group cache; enumerate documents indexed with wrong ACL</td></tr>
+<tr><td>T+24h</td><td>Sponsor/security briefing: blast radius, affected docs/users, fix plan, re-enable criteria</td></tr>
+</tbody></table></div>
+<pre><code>Hypothetical findings:
+  Documents indexed with default "all employees" ACL: 3,800 of 1.4M
+    (0.27%) — one connector, missing-ACL fallback
+  Restricted chunks actually retrieved by unauthorised users: 214
+    across 96 users, 5 weeks; compensation doc retrieved 11 times
+  Group-cache staleness contributed 0 confirmed cases but is a
+    latent hole (revoked access lived up to 24h)</code></pre>
+<h3 id="fix-architecture">Fix architecture</h3>
 <ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
+<li><strong>Fail closed at ingestion:</strong> missing/unparseable ACL → document quarantined, never default-open. Connector contract tests with ACL fixtures.</li>
+<li><strong>Retrieval-time enforcement:</strong> ACL group IDs stored per chunk; query filter built from the user's <em>current</em> group membership (IdP lookup cached ≤5 min, revocation-sensitive groups uncached). Defence in depth: post-retrieval check drops any chunk failing ACL before it enters the prompt — retrieved-but-unauthorised text in context is already a leak.</li>
+<li><strong>Re-index:</strong> 3,800 mis-ACL'd documents purged and re-ingested with correct ACLs; full-corpus ACL audit comparing index metadata vs source ACLs (sample 20k docs, then targeted full check on sensitive collections).</li>
+<li><strong>Adversarial ACL eval:</strong> 500 test queries from synthetic users in wrong groups targeting restricted content; gate = zero restricted chunks retrieved. Runs in CI on every connector/index change.</li>
+<li><strong>Monitoring:</strong> alert on retrieval of restricted-collection chunks by users outside allowlist (should be impossible; alert means enforcement broke), weekly ACL-drift report.</li>
 </ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Re-enable: sensitive collections return after audit + adversarial gate + security sign-off; general collections never went down. User notification/HR handling owned by customer legal with our access list.</p>
+<p><strong>Recommendation:</strong> partial containment immediately, log-based blast radius within a day, fail-closed ingestion + retrieval-time enforcement + adversarial gate before sensitive collections return.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Full shutdown until re-audit complete.</strong> Wins if logs are incomplete (blast radius unknowable) or restricted retrieval is widespread. Loses here if scoping shows containment is credible: 9,000 users lose a working tool, and shadow workarounds appear.</li>
+<li><strong>Prompt-level instruction "do not reveal restricted content".</strong> Wins never as a control; the model cannot enforce ACLs it cannot see, and retrieved text in context can be extracted by paraphrase prompts. Mention it only to reject it.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x documents/users, ACL evaluation must be index-native (pre-filtered ANN with group bitmaps), group closures precomputed, and connector ACL contract tests mandatory for every new source. The standing risk is new connectors defaulting open — platform policy: no connector ships without fail-closed proof.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Identity/groups</td><td>IAM Identity Center, Cognito</td><td>Cloud Identity, IAM</td><td>Entra ID groups</td></tr>
+<tr><td>Index with ACL filters</td><td>OpenSearch document-level security</td><td>Vertex AI Search ACLs</td><td>Azure AI Search security trimming</td></tr>
+<tr><td>Audit logs</td><td>CloudTrail + S3 immutable</td><td>Audit Logs + BigQuery</td><td>Monitor + Sentinel</td></tr>
+<tr><td>Secrets/connectors</td><td>Secrets Manager</td><td>Secret Manager</td><td>Key Vault</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Identity provider is the customer's; enforcement must consume their groups in near-real time, not a nightly export.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Default-open ACL fallback in any connector; missing ACL must quarantine.</li>
+<li>ACL checked at ingestion only; group membership changes after indexing.</li>
+<li>Post-filtering after ranking destroys recall and still leaks via snippets/citations.</li>
+<li>Announcing "one document" before log scoping; blast radius first, statements second.</li>
+<li>Fixing the connector without purging/re-indexing already-poisoned documents.</li>
+<li>No adversarial ACL tests in CI; regression returns with the next connector.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Security demands full shutdown?</strong> Present containment + scoping evidence and staged plan; if they insist, comply with re-enable criteria agreed — their risk call, our evidence.</p>
+<p><strong>User who reported it accessed comp data repeatedly?</strong> Access list to HR/legal; FDE does not investigate individuals.</p>
+<p><strong>How did evals miss this?</strong> Evals tested answer quality with authorised users; ACL adversarial suite now exists — gap owned openly.</p>
+<p><strong>Other collections mis-ACL'd?</strong> Full audit results by collection in the 24h briefing; sensitive collections checked 100%, others sampled with expansion triggers.</p>
+<p><strong>Prevent recurrence at next customer?</strong> Fail-closed connector template and ACL gate become platform defaults; incident becomes a checklist item.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Security-incident handling: contain, scope from logs — 25 pts</li>
+<li>Blast radius quantified (docs, retrievals, users) — 20 pts</li>
+<li>Fail-closed ingestion + retrieval-time enforcement — 25 pts</li>
+<li>Adversarial ACL gate and re-enable criteria — 15 pts</li>
+<li>Stakeholder trust repair with evidence — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0046-fde-scope-creep-and-stakeholder-conflict-mid-deployment.html'>&larr; FDE: Scope Creep and Stakeholder Conflict Mid-Deployment</a><a class='next' href='0048-fde-adoption-handover-and-runbook-design-after-launch.html'>FDE: Adoption, Handover and Runbook Design After Launch &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"A compensation document surfaced to the wrong user, so we treat it as a security incident: HR collections restricted within the hour, general search stays up, logs preserved. Scoping shows 3,800 documents indexed with a default-open ACL from one connector — 0.27% of the corpus — with 214 unauthorised retrievals across 96 users. The fix is architectural: fail-closed ingestion so missing ACLs quarantine, retrieval-time enforcement from current group membership with a post-retrieval check, purge and re-index of affected documents, and a 500-query adversarial ACL gate that must show zero restricted retrievals before sensitive collections return."</p></article><nav class='pager'><a href='0046-fde-scope-creep-and-stakeholder-conflict-mid-deployment.html'>&larr; FDE: Scope Creep and Stakeholder Conflict Mid-Deployment</a><a class='next' href='0048-fde-adoption-handover-and-runbook-design-after-launch.html'>FDE: Adoption, Handover and Runbook Design After Launch &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#containment-and-scoping-first-24h'>Containment and scoping (first 24h)</a><a class='toc-3' href='#fix-architecture'>Fix architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

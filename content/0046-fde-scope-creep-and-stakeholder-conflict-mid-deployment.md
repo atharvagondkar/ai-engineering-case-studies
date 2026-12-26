@@ -5,81 +5,110 @@ order: 46
 ---
 # FDE: Scope Creep and Stakeholder Conflict Mid-Deployment
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+Week 5 of an 8-week deployment (support agent for a logistics firm). The sponsor (VP Support) wants launch on date; the Head of Sales now demands the agent also handle quote generation; IT Security adds a new review requirement; the product manager at your vendor promised Sales' feature "should be easy". Your team: you + 1 engineer. Objective: deliver the committed scope on date, handle the new demands without destroying stakeholder relationships, and make trade-offs explicit with numbers. Constraints: contract SOW covers support intents only; quote generation touches pricing systems (new data, new risk); security review is genuinely required for the new data access.
 
-You are the AI engineering lead facing this situation: **FDE: Scope Creep and Stakeholder Conflict Mid-Deployment**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- What does the SOW actually commit? *Support agent, 12 intents, launch week 8, success = containment + CSAT gates.*
+- Why does Sales want quotes now? *Quarter-end pressure; reps spend ~6 hrs/week on quotes. Real pain, wrong vehicle.*
+- Security review scope? *New pricing-data access triggers review; support scope already approved.*
+- Who can trade scope vs date? *Sponsor + vendor account lead jointly; FDE recommends with evidence.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Protect the committed launch; quantify each new demand (effort, risk, dependency); offer sequenced options (phase 2 with dates) rather than refusals; surface the vendor PM's promise and resolve it internally, not in front of the customer. Scope creep is a prioritisation conversation wearing a technical costume.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+Committed support launch (3 wks left, 6 eng-weeks)
+      vs quote generation demand (4-6 wks + security review)
+      -> sizing exhibit -> steering decision (minuted)
+      -> protect launch date, gates intact
+      -> phase 2: discovery sprint week 7,
+         security review pre-registered
+      -> interim: draft quote emails from rep numbers
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### Demand sizing exhibit
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Demand | Effort | Dependencies/risk | Impact if forced into week 8 |
+|---|---|---|---|
+| Quote generation | 4–6 weeks: pricing API integration, discount-authority rules, quote eval set | Security review for pricing data (3–4 wks), financial-error risk | Launch slips 4+ weeks OR support quality gates cut |
+| Security re-review (support scope) | 1 week evidence pack | Already-approved data flows; new reviewer | Manageable in parallel |
+| Committed support launch | 3 weeks remaining: eval, canary, training | None new | On date, gates intact |
+
+```
+Capacity: 2 engineers x 3 weeks = 6 engineer-weeks
+Remaining committed work: eval hardening 2, canary/rollout 2,
+  training/runbook 1, buffer 1 = 6. Zero slack for quote generation.
+Quote value estimate: 140 reps x 6 hrs/week x $55/hr = $46k/week
+  capacity; even 50% automation = $23k/week — worth a phase 2,
+  not worth breaking the support launch and its $180k/month
+  containment value (assumed from SOW business case).
+```
+
+### Negotiation plan
+
+1. **Sponsor first (VP Support):** confirm launch protection; agree joint message that quote generation is phase 2 with a start date, not a rejection.
+2. **Sales head:** validate pain with their numbers, show sizing exhibit, offer phase-2 discovery sprint in week 7 (pricing data audit, eval design) so momentum is real; interim win: agent drafts quote *emails* from rep-provided numbers (no pricing-system access, inside current approval).
+3. **Security:** evidence pack for support scope within the week; register quote-generation review early so phase 2 is not blocked later.
+4. **Vendor PM:** private alignment — promises to customer stakeholders route through FDE/account lead; repair by PM joining the phase-2 commitment call.
+
+Decision forum: 45-min steering with sponsor, Sales, Security, account lead; one-page options exhibit (launch on date + phase 2 vs slip launch for quotes), recommendation stated, decision minuted. If Sales insists on slip, sponsor owns the trade explicitly — FDE does not silently absorb it.
+
+**Recommendation:** protect week-8 support launch; phase-2 quote generation with discovery starting week 7 and security review pre-registered; interim email-drafting win for Sales.
+
+## Two alternates, when each wins
+
+- **Absorb quote generation, slip launch.** Wins if quote value dwarfs support value and sponsor agrees the date is soft. Loses here: board-visible launch date, SOW gates, and pricing-risk review cannot be compressed safely.
+- **Hard refusal citing SOW.** Wins when demand is frivolous or bad-faith. Loses here: Sales pain is real ($46k/week), refusal without a path creates an internal opponent for renewal.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Multi-stakeholder scope pressure grows with deployment success — every adjacent team wants in. Standing mechanisms: phase roadmap with entry criteria, intake sizing template (effort/dependencies/risk/value), steering cadence, and a public "not now, because" list. FDE credibility compounds when dates are kept.
 
 ## Deployment — AWS / Google Cloud / Azure
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+| Concern | AWS | Google Cloud | Azure |
+|---|---|---|---|
+| Pricing-system access (phase 2) | PrivateLink, IAM-scoped tools | VPC-SC, IAM | Private Link, Entra ID |
+| Feature flags for phased scope | AppConfig | Remote Config | App Configuration |
+| Audit evidence | CloudTrail exports | Audit Logs | Azure Monitor/Purview |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Cloud is not the constraint; sequencing, approvals and stakeholder alignment are.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Saying yes in the room to keep harmony; the slip arrives later with interest.
+- Letting the vendor PM's promise become your commitment without internal repair.
+- Treating Security as obstruction; their review protects the launch too.
+- No written decision; verbal agreements reinterpret themselves by week 7.
+- Phase 2 promised without discovery/security pre-work; it becomes the next creep crisis.
+- Sacrificing eval/canary buffer to absorb scope; quality gates are not slack.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Sales head escalates to COO?** Steering exhibit goes up with sponsor; numbers ($180k/month support value vs slip) usually settle it; FDE stays factual, not political.
+**Sponsor wavers on date?** Present options with consequences; if they choose slip, re-plan openly with new gates — owned trade, not silent creep.
+**Security review expands to support scope re-approval?** Evidence pack + architecture walkthrough; escalate via sponsor if timeline threatens launch, with risk statement.
+**Quote discovery reveals pricing data is a mess?** Phase-2 scope becomes data-readiness first; Sales gets honest timeline instead of a broken agent.
+**Team morale under pressure?** Protect buffer, celebrate launch milestone, rotate stakeholder-facing load.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Demands sized in effort/dependency/risk/value — 25 pts
+- Committed launch protected with sequenced phase 2 — 20 pts
+- Stakeholder plan per party incl. internal PM repair — 20 pts
+- Written decision via steering forum — 15 pts
+- Interim win offered instead of bare refusal — 20 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"Week five of eight, capacity is exactly six engineer-weeks and committed work is six — there is no slack to absorb quote generation, which needs pricing integration and a security review, four to six weeks on its own. Sales' pain is real, about $46k a week in rep time, so the answer is sequencing, not refusal: support launches on date protecting $180k a month in containment value, quote discovery starts week seven, security review is pre-registered, and Sales gets quote-email drafting inside current approvals as an interim win. One steering meeting, one options page, decision minuted."

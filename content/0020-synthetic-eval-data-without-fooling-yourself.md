@@ -5,81 +5,92 @@ order: 20
 ---
 # Synthetic Eval Data Without Fooling Yourself
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Your team needs eval sets for a support/RAG/agent product but real labelled data is scarce: 300 human-labelled cases, need 5,000 covering edge cases, languages, adversarial inputs. Synthetic generation is tempting and dangerous: models generate easy, stereotyped cases, share blind spots with the system under test, and inflate scores. Design synthetic eval generation that actually predicts production quality. Hypothetical: release gates depend on these evals; a fooled gate ships regressions.
 
-You are the AI engineering lead facing this situation: **Synthetic Eval Data Without Fooling Yourself**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- What decisions ride on evals? Release gating, model selection, prompt iteration.
+- Seed data: 300 real cases + production logs (unlabelled) + domain documents/taxonomy.
+- Generator vs system models: can use a different, stronger model family for generation/judging.
+- Human budget: ~40 expert-hours/month for labelling/audit.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Generation strategy — coverage-driven, not volume-driven:** Build a coverage matrix first: intent × difficulty × language × edge condition (ambiguous, missing info, adversarial, out-of-scope, multi-hop). Generate to fill cells, seeded from real cases (paraphrase, entity swap, difficulty escalation) and from documents (questions whose answers are in specific passages, plus unanswerable variants). Persona/scenario conditioning for diversity (frustrated user, terse user, non-native phrasing, typos).
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Anti-self-deception controls:**
+1. **Generator ≠ system ≠ judge** model families where possible; shared blind spots are the core failure.
+2. **Real-data anchor:** Every eval report shows real-300 score and synthetic score separately; synthetic set is trusted only while rank-correlation with real set holds across model variants (target Spearman ≥0.85). Divergence triggers investigation, not celebration.
+3. **Difficulty calibration:** Generate, then filter by system performance distribution — keep cases where strong and weak models disagree; discard cases everything passes (no signal) and cases nothing passes (likely mislabelled/impossible) after human spot-check.
+4. **Label verification:** Reference answers grounded in source docs with citations; independent verifier model + human audit of 5% sample; label error rate target <3%.
+5. **Contamination control:** Synthetic eval data never enters training/fine-tuning corpora; canary strings; generation prompts/seeds versioned; held-out synthetic refresh quarterly so teams cannot overfit the set.
+6. **Production mining loop:** Real failures from logs (low judge scores, thumbs-down, escalations) converted to labelled cases monthly — synthetic fills gaps, production keeps it honest.
 
-## Model solution outline
+**Adversarial slice:** Dedicated generation for injection, jailbreak, PII extraction, policy edge cases with security review; these gate separately with zero-tolerance categories.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+## Diagram
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+```text
+Coverage matrix (intent x difficulty x language x edge)
+      -> generate from real seeds + docs
+      -> difficulty filter (keep model-disagreement cases)
+      -> label verify + 5% human audit
+Real-300 anchor score  vs  synthetic score
+      Spearman < 0.85 -> freeze gating, investigate
+```
 
-## Alternate solutions
+## Exhibits and calculations
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Generation cost | 5,000 cases × 2.5k tok generation + verification | ~$60–120 total — cost is not the constraint |
+| Human audit | 5% × 5,000 = 250 cases × 3 min | 12.5 expert-hours per refresh |
+| Real anchor | 300 cases, score SD ~20 pts | SE ≈ 1.2 pts — anchor detects large divergence, synthetic gives precision |
+| Synthetic precision | 5,000 cases | SE ≈ 0.3 pts — precise, but possibly precisely wrong without anchor |
+| Difficulty filter | Hypothetical: 38% generated cases pass all models | Discarded/regenerated harder; effective set 3,100 discriminative cases |
+| Correlation check | 6 model variants scored on real vs synthetic | Spearman 0.91 healthy; <0.85 freeze gating on synthetic |
 
-## Scaling
+Worked failure (hypothetical): synthetic score rises 82→89 after prompt change; real-300 flat at 74; production thumbs unchanged. Diagnosis: generator produced questions phrased like the new prompt's examples — style leakage. Fix: regenerate seeds from production logs, diversify phrasing personas, re-check correlation before gating resumes.
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Coverage accounting: report per-cell counts and scores; a cell with <30 cases is labelled "insufficient evidence" rather than silently averaged.
 
-## Deployment — AWS / Google Cloud / Azure
+## Decision
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Coverage-matrix generation from real seeds + documents, separate generator/judge families, difficulty filtering, human audit, and a real-data anchor with correlation monitoring. Quantified: synthetic gives ±0.3-point precision for ~$100; the 300-case real anchor and Spearman ≥0.85 rule are what make that precision meaningful.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Alternates
+
+- **Human-labelled only, grow slowly:** most trustworthy, 5,000 cases ≈ 250+ expert-hours and months; wins for small high-stakes suites.
+- **Production logs as eval (weak labels from outcomes):** real distribution, noisy labels, biased to current users; wins as complement and seed source.
+- **Public benchmarks:** zero cost, wrong distribution, contamination risk; wins for base-model selection, not product gating.
+
+## Scaling 10× / 100×
+
+10× (50k cases, many products): generation pipelines per domain with shared coverage tooling, automated correlation monitoring, synthetic user simulators for multi-turn/agent evals. 100×: eval data becomes a continuously refreshed simulation of production; the scarce resource is human judgement for anchoring — spend it on audit and taxonomy, never bulk labelling.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Bedrock generation/judge models, S3 dataset registry with versioning, Step Functions pipelines. GCP: Vertex AI, BigQuery coverage analytics. Azure: Azure OpenAI, Fabric. All: dataset access controls, contamination canaries, lineage from seed → generated case → audit verdict.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Generator and system sharing blind spots; easy-case inflation; labels generated by the same model that wrote the question (circular); synthetic style leaking prompt examples; training on eval data; reporting one blended score hiding real-vs-synthetic divergence; adversarial slice averaged away.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Synthetic and real scores diverge.** Freeze gating on synthetic, error-analyse divergent cells, regenerate from production seeds, recalibrate correlation.
+**Q: Edge case has no ground truth (ambiguous request).** Label acceptable behaviour classes (clarify/escalate) rather than one answer; judge against class.
+**Q: Team wants to fine-tune on synthetic eval cases that fail.** Forbidden for eval set; generate a separate training set with different seeds, keep eval pristine.
+**Q: Languages with no expert labellers.** Native-speaker contractors for anchor set; synthetic-only languages labelled provisional, no hard gating.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Coverage exhibit: the matrix might show 420 English billing cases but only 12 Spanish adversarial cases; the report labels the Spanish adversarial cell 'insufficient evidence' instead of letting its noisy 58% score hide inside a blended 84%. Generation budget then flows to thin cells first, which is where release risk actually concentrates.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: coverage matrix, family separation, difficulty filtering, real-anchor correlation, contamination control. Weak: "generate 5,000 questions with GPT and score". Closing: "Synthetic evals are cheap precision; the danger is being precisely wrong. Generate against a coverage matrix from real seeds, keep generator, system and judge in different families, filter for discriminative difficulty, audit labels — and never gate on synthetic scores unless they still track the real labelled anchor."

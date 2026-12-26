@@ -73,73 +73,90 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="incident-response-when-the-ai-goes-wrong-in-production">Incident Response When the AI Goes Wrong in Production</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Incident Response When the AI Goes Wrong in Production</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>At 09:12 on a Monday, social media screenshots show your banking assistant <strong>inventing a fee waiver policy</strong> and quoting a wrong interest rate. Traffic is 400k conversations/day. Support tickets are spiking; a regulator may ask questions. You are the AI engineering lead. Objective: contain harm within 1 hour, establish scope (how many users got wrong answers, since when), communicate honestly, fix root cause, and prevent recurrence — without shutting down a channel customers depend on. Constraints: answers are probabilistic and personalised; there is no single "bug" to patch; legal/comms must approve external statements.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Is harm ongoing or historical? <em>Assume ongoing: the behaviour reproduces now.</em></li>
+<li>What changed recently? <em>Prompt release Friday; retrieval index rebuilt Sunday; provider model version pinned.</em></li>
+<li>Can we identify affected users? <em>Conversation logs with release ID and retrieved chunks exist (if not, that is finding #1).</em></li>
+<li>Kill-switch options? <em>Feature flag to safe-mode (FAQ-only + human handoff) exists; full shutdown possible.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<p>Contain first (stop the bleeding), scope second (logs, not vibes), communicate third (users, support, regulator), root-cause fourth, prevent fifth. AI incidents differ from software incidents: failure is statistical, reproduction is fuzzy, and "fixed" needs an eval, not a unit test.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>09:12 screenshots -&gt; declare SEV-2, freeze releases
+      -&gt; reproduce -&gt; safe-mode fee/rate intents only
+      -&gt; scope from logs: sample 600 -&gt; affected estimate
+      -&gt; root cause: draft doc + loose grounding
+      -&gt; fix: purge, allowlist, strict grounding, verifier
+      -&gt; eval gate + shadow 24h -&gt; staged re-enable</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="first-hour-containment-timeline">First hour: containment timeline</h3>
+<div class='table-wrap'><table><thead><tr><th>Time</th><th>Action</th><th>Owner</th></tr></thead><tbody>
+<tr><td>09:12–09:25</td><td>Declare incident, severity SEV-2 (financial misinformation, no data breach); freeze releases</td><td>Incident commander</td></tr>
+<tr><td>09:25–09:40</td><td>Reproduce with screenshot prompts + variants; check release/index change log</td><td>AI eng</td></tr>
+<tr><td>09:40–10:00</td><td>Flip to safe-mode for fee/rate intents: retrieval-grounded template answers + human handoff; other intents stay live</td><td>AI eng + product</td></tr>
+<tr><td>10:00–10:15</td><td>Support macro + in-app banner drafted with legal/comms; proactive notice list built from logs</td><td>Comms/support</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Safe-mode by intent, not full shutdown: fee/rate questions are ~7% of traffic (28k conversations/day); containing those stops harm while preserving service for the other 93%. If reproduction shows broader hallucination, escalate to full safe-mode — decision point at 10:00 with data.</p>
+<h3 id="scoping-from-logs">Scoping from logs</h3>
+<pre><code>Conversations since Friday release (72h)      ~1.1M
+Fee/rate intent share 7%                      ~77k
+Sample 600 fee/rate answers, human-judge      wrong-policy rate 11% (hypothetical)
+Estimated affected                            77k x 11% ≈ 8,500 users
+Of those, acted (opened account/paid fee)?    join with product events -&gt; ~640
+Remediation: proactive correction to 8,500; fee refunds/rate honouring
+             review for 640; cost reserve = 640 x avg $38 = ~$24k + ops</code></pre>
+<p>Scope numbers drive everything: notification list, regulator disclosure, refund reserve. Sampling with confidence intervals (±2.5 points at n=600) beats asserting precision you do not have.</p>
+<h3 id="root-cause-hypothetical-finding">Root cause (hypothetical finding)</h3>
+<p>Sunday's index rebuild ingested a <em>draft</em> internal policy document (marked do-not-publish) that described a proposed fee waiver; Friday's prompt change loosened grounding ("be helpful, summarise policy") reducing citation strictness. Neither alone caused it: draft doc + loose grounding + no source-allowlist on the index. Fix stack: (1) purge draft doc, add source allowlist + document classification gate in ingestion; (2) restore strict grounding for regulated intents — answer only from retrieved approved sources, cite, else hand off; (3) add fee/rate adversarial eval set (300 cases incl. this incident) to release gate; (4) numeric-claim verifier: rates/fees in answers must match retrieved source values exactly or the answer is blocked.</p>
+<p>Re-enable criteria: eval set pass ≥99% on regulated intents, shadow mode 24h with judge + human sampling showing wrong-policy rate &lt;0.5%, staged re-enable 10%→100% with auto-rollback armed.</p>
+<p><strong>Recommendation:</strong> intent-level safe-mode within the hour, log-based scoping by noon, proactive correction to affected users same day, fix stack shipped through the normal release pipeline (expedited lane), post-incident review within 5 days with eval/ingestion changes as tracked actions.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
+<ul>
+<li><strong>Full shutdown of the assistant.</strong> Wins if harm is unbounded (data leak, discriminatory outputs, safety) or scoping is impossible because logging is absent. Loses here: 400k daily users pushed to phone queues (capacity ~60k/day) creates a second incident.</li>
+<li><strong>Silent fix, no proactive notice.</strong> Wins almost never in regulated contexts; it converts a quality incident into a trust/regulatory incident when screenshots surface. Only defensible if scoping proves zero user impact.</li>
+</ul>
+<h2 id="scaling">Scaling</h2>
+<p>Incident load scales with traffic: at 10x, sampling/judging must be automated (judge model + human audit of judge), safe-mode must be pre-built per intent, and notification pipelines must handle 100k+ corrections. The standing investment is observability: per-release logs, retrieved-chunk capture, and intent classification on every conversation — bought before the incident, priceless during it.</p>
+<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
+<div class='table-wrap'><table><thead><tr><th>Capability</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
+<tr><td>Kill-switch/safe-mode flags</td><td>AppConfig</td><td>Cloud Deploy/remote config</td><td>App Configuration</td></tr>
+<tr><td>Log analytics/scoping</td><td>Athena on S3 logs</td><td>BigQuery</td><td>Log Analytics</td></tr>
+<tr><td>Alerting</td><td>CloudWatch + PagerDuty</td><td>Cloud Monitoring</td><td>Azure Monitor</td></tr>
+<tr><td>Index purge/rebuild</td><td>OpenSearch alias swap</td><td>Vertex Vector Search</td><td>Azure AI Search</td></tr>
+</tbody></table></div>
+<p>Cloud choice is secondary; pre-built safe-mode, release-tagged logs and a rehearsed rollback are the capabilities that matter.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Debugging in production while harm continues; contain by intent first, investigate second.</li>
+<li>Declaring "fixed" after one prompt tweak without an eval set containing the failure.</li>
+<li>Scoping by anecdote (screenshots) instead of log sampling with confidence intervals.</li>
+<li>Comms minimising before scope is known; first statement must survive later facts.</li>
+<li>Blaming the model/provider when ingestion/prompt changes were yours.</li>
+<li>Post-incident actions without owners/dates; recurrence is then scheduled, not prevented.</li>
+<li>Forgetting adjacent surfaces: same index feeds search, email drafts, agent assist — purge everywhere.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Regulator asks how many customers were misled?</strong> Give the sampled estimate with method and interval, remediation list size, and refund policy — prepared with legal, consistent with user notice.</p>
+<p><strong>Provider model actually changed behaviour?</strong> Pinned versions and drift-probe evals distinguish your change from theirs; if theirs, rollback path is alternate model/region, and contract discussion follows.</p>
+<p><strong>Support team overwhelmed?</strong> Safe-mode deflects regulated intents to templates; surge staffing, macro answers, proactive notice reduces inbound contacts measurably.</p>
+<p><strong>Same failure in another language?</strong> Scope per language; eval set includes translated variants; safe-mode applies per intent×language.</p>
+<p><strong>When do you re-enable fully?</strong> Against pre-agreed criteria (eval ≥99%, shadow wrong-rate &lt;0.5%, staged rollout), not when pressure peaks.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Containment within the hour, intent-level safe-mode — 25 pts</li>
+<li>Log-based scoping with sampling maths and remediation sizing — 25 pts</li>
+<li>Root cause across ingestion+prompt+grounding, not "the model" — 20 pts</li>
+<li>Re-enable criteria eval-gated — 15 pts</li>
+<li>Communication honesty and regulator readiness — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0038-pii-and-privacy-architecture-for-llm-features.html'>&larr; PII and Privacy Architecture for LLM Features</a><a class='next' href='0040-internal-ai-platform-governance-without-slowing-teams.html'>Internal AI Platform: Governance Without Slowing Teams &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Screenshots at 09:12, incident declared by 09:25, and by 10:00 fee and rate intents are in safe-mode — grounded templates plus human handoff — while the other 93% of traffic stays live. Scoping from release-tagged logs: about 77,000 fee/rate conversations since Friday, an 11% wrong-policy rate in sampled answers, roughly 8,500 affected users and 640 who acted. They get proactive correction today and refunds where due. Root cause was a draft policy document in Sunday's index rebuild plus loosened grounding; fixes are a source allowlist, strict citation for regulated intents, a numeric-claim verifier, and this incident in the release eval gate before re-enable."</p></article><nav class='pager'><a href='0038-pii-and-privacy-architecture-for-llm-features.html'>&larr; PII and Privacy Architecture for LLM Features</a><a class='next' href='0040-internal-ai-platform-governance-without-slowing-teams.html'>Internal AI Platform: Governance Without Slowing Teams &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#first-hour-containment-timeline'>First hour: containment timeline</a><a class='toc-3' href='#scoping-from-logs'>Scoping from logs</a><a class='toc-3' href='#root-cause-hypothetical-finding'>Root cause (hypothetical finding)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -73,73 +73,90 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="fde-eval-gate-fails-two-days-before-the-customer-launch">FDE: Eval Gate Fails Two Days Before the Customer Launch</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>FDE: Eval Gate Fails Two Days Before the Customer Launch</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>You are the FDE on a customer-support agent launch: <strong>go-live in 2 days</strong>, executive announcement drafted, training done. The final eval gate fails: resolution quality 86.4% vs 90% required; a specific slice — billing disputes — scores 71%. The customer sponsor pressures: "Launch anyway, fix in production." Your vendor's sales team wants the launch. Objective: protect users and the customer's trust, keep the relationship and the launch momentum, and make a defensible decision with evidence in 48 hours.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Is the eval trustworthy? <em>600 judged cases, human-labelled, refreshed last week; billing slice n=120. Check label quality and judge agreement before trusting or dismissing.</em></li>
+<li>What changed since the last passing eval (88.9%, 10 days ago)? <em>Prompt change for tone; retrieval index refresh; model version pinned.</em></li>
+<li>What is the harm profile of billing errors? <em>Wrong refund promises, incorrect charges explanation — financial harm + regulatory complaint risk.</em></li>
+<li>Contractual launch obligations? <em>Milestone payment tied to go-live date; scope reduction is contractually allowed with sponsor sign-off.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<p>Verify the measurement, localise the failure, quantify launch risk by slice, then offer the sponsor options with consequences — never a binary launch/delay ultimatum. The FDE's job is to make the risk legible and own the recommendation.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Eval gate fails 86.4% vs 90% (billing slice 71%)
+      -&gt; 24h diagnosis: draft policy + refund arithmetic
+      -&gt; options: A launch all / B phased / C delay all
+      -&gt; B: launch non-billing 82% on date
+             billing human-routed, agent-drafted replies
+      -&gt; fix + fresh 200-case re-eval -&gt; billing re-entry gate</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="diagnosis-in-24-hours">Diagnosis in 24 hours</h3>
+<pre><code>Eval decomposition (hypothetical)
+  Overall            86.4% (gate 90%)   n=600, 95% CI ±2.8pt
+  Billing disputes   71%               n=120, CI ±8pt
+  Other intents      90.1%             n=480
+  Billing share of production traffic: 18%
+  Expected production quality if launched: 0.18x71 + 0.82x90 ≈ 86.6%
+Error analysis of 35 billing failures:
+  19 cite superseded refund policy (index refresh ingested draft doc)
+  9  correct policy, wrong arithmetic on pro-rated refunds
+  7  tone/escalation failures</code></pre>
+<p>Root causes are fixable and specific: purge draft policy from index + source allowlist (fixes ~19/35), add calculator tool + numeric verifier for refund amounts (fixes ~9/35). Tone prompt change is not the culprit. Re-eval after fixes on the same set plus 200 fresh billing cases to avoid overfitting to the gate set.</p>
+<h3 id="options-exhibit-for-the-sponsor">Options exhibit for the sponsor</h3>
+<div class='table-wrap'><table><thead><tr><th>Option</th><th>Scope</th><th>Risk</th><th>Commercial</th></tr></thead><tbody>
+<tr><td>A Launch all</td><td>Full scope on date</td><td>~13% of billing conversations wrong; refund-promise errors; complaint spike</td><td>Milestone paid; churn risk at renewal</td></tr>
+<tr><td><strong>B Phased launch (recommended)</strong></td><td>Launch non-billing intents (82% traffic) on date; billing stays human-routed 1–2 weeks while fixes re-eval</td><td>Announcement holds with "phased rollout" framing; billing users see no regression</td><td>Milestone renegotiated to phased acceptance</td></tr>
+<tr><td>C Delay all 2 weeks</td><td>Nothing launches</td><td>Momentum/training decay; announcement pulled</td><td>Milestone slips; sponsor credibility hit</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Expected harm under A: 18% billing × 40k conversations/month × 29% error = ~2,100 wrong billing answers/month, even a third becoming refund disputes at ~$60 handling+goodwill each is ~$42k/month and a regulator-visible pattern. Under B, launch-day value is 82% of scope with quality at gate.</p>
+<h3 id="48-hour-plan">48-hour plan</h3>
+<p>Day 1: verify eval (label audit on 50 cases, judge agreement), error analysis, purge draft doc, ship calculator/verifier behind flag, re-eval. Day 2 morning: sponsor decision meeting with options exhibit; if B, reconfigure routing (billing → human queue with agent-drafted replies for agent-assist), update announcement wording, brief support leads. Launch non-billing with canary + auto-rollback; billing re-entry gate: ≥90% on fresh 200-case set + 1 week shadow.</p>
+<p><strong>Recommendation:</strong> Option B, owned jointly with sponsor; FDE states clearly that launching billing at 71% is a decision they will not sign, with the harm maths on one page.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
+<ul>
+<li><strong>Launch all with enhanced human review of billing answers</strong> (agent drafts, human sends). Wins if review staffing exists for 7,200 billing conversations/month (~6 FTE at 3 min each) and latency tolerance allows. Loses here on staffing; becomes the agent-assist fallback in option B for a subset.</li>
+<li><strong>Delay everything.</strong> Wins if failure is diffuse across intents (no clean slice to launch) or eval itself is broken and quality is unknown. Loses here because failure is localised and the healthy 82% should not be held hostage.</li>
+</ul>
+<h2 id="scaling">Scaling</h2>
+<p>The pattern generalises: slice-level gates, phased rollout by intent/risk, fresh holdout cases to prevent gate overfitting. At larger scale, eval gates run continuously in CI so failure surfaces weeks before launch, not 48 hours — this incident becomes the argument for that investment.</p>
+<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
+<div class='table-wrap'><table><thead><tr><th>Capability</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
+<tr><td>Intent routing/flags</td><td>AppConfig + Lambda</td><td>Remote Config/Cloud Run</td><td>App Configuration</td></tr>
+<tr><td>Eval harness</td><td>Bedrock Evaluations + custom</td><td>Vertex AI evaluation</td><td>AI Foundry evaluations</td></tr>
+<tr><td>Index purge/rebuild</td><td>OpenSearch alias swap</td><td>Vertex Vector Search</td><td>Azure AI Search</td></tr>
+<tr><td>Monitoring</td><td>CloudWatch dashboards/alarms</td><td>Cloud Monitoring</td><td>Azure Monitor</td></tr>
+</tbody></table></div>
+<p>Cloud mechanics are trivial here; routing by intent and a rehearsed phased-launch config are the enablers.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Launching to protect the milestone; renewal and trust are worth more.</li>
+<li>Dismissing the eval as "too strict" without auditing labels; or trusting it without checking.</li>
+<li>Fixing against the gate set only (overfitting); fresh holdout cases required.</li>
+<li>Framing as vendor vs customer; joint options exhibit keeps sponsor as decision-maker.</li>
+<li>Announcing full launch externally before the decision; comms must match the phased reality.</li>
+<li>No re-entry gate for the held slice; "fix in production" becomes permanent.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Sponsor overrules and launches billing anyway?</strong> Document recommendation and risk acceptance in writing, maximise guardrails (human review sampling, kill-switch, daily quality reporting), and stay to mitigate. FDE loyalty includes honest records.</p>
+<p><strong>Re-eval after fixes: billing 88%, still below 90%?</strong> Extend human-routed phase, add agent-assist drafting, error-analyse residual; gate is gate.</p>
+<p><strong>Sales escalates internally?</strong> Provide the harm maths and phased option; protecting the customer protects the account.</p>
+<p><strong>Eval labels found noisy (judge agreement 78%)?</strong> Re-label billing slice with two annotators + adjudication within the 48h; decision on cleaned numbers.</p>
+<p><strong>Announcement already sent?</strong> "Phased rollout starting with…" wording; customers forgive phasing, not wrong refund promises.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Eval verified before acting on it — 15 pts</li>
+<li>Failure localised by slice with root causes — 25 pts</li>
+<li>Options exhibit with quantified harm — 25 pts</li>
+<li>Phased launch preserving date and trust — 20 pts</li>
+<li>Re-entry gate with fresh holdout — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0043-fde-deploying-an-agent-inside-a-bank-s-vpc-with-restricted-egress.html'>&larr; FDE: Deploying an Agent Inside a Bank's VPC With Restricted Egress</a><a class='next' href='0045-fde-production-incident-at-the-customer-site-agent-giving-wrong-answers.html'>FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Two days before launch the gate fails at 86.4% against 90 — but decomposition matters: non-billing intents are at 90.1%, billing disputes at 71%, and error analysis shows a draft refund policy in the index plus arithmetic mistakes. Expected harm from launching billing is about 2,100 wrong answers a month. So we launch the healthy 82% on the announced date, keep billing human-routed with agent-drafted replies, purge the draft document, add a calculator and numeric verifier, and re-enter billing only after 90% on 200 fresh cases plus a shadow week. The sponsor keeps the launch; customers never see the failure."</p></article><nav class='pager'><a href='0043-fde-deploying-an-agent-inside-a-bank-s-vpc-with-restricted-egress.html'>&larr; FDE: Deploying an Agent Inside a Bank's VPC With Restricted Egress</a><a class='next' href='0045-fde-production-incident-at-the-customer-site-agent-giving-wrong-answers.html'>FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#diagnosis-in-24-hours'>Diagnosis in 24 hours</a><a class='toc-3' href='#options-exhibit-for-the-sponsor'>Options exhibit for the sponsor</a><a class='toc-3' href='#48-hour-plan'>48-hour plan</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

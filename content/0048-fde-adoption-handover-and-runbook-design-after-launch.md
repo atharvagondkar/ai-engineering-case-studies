@@ -5,81 +5,121 @@ order: 48
 ---
 # FDE: Adoption, Handover and Runbook Design After Launch
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+Your agent launched 6 weeks ago at a healthcare-services customer (scheduling + intake assistant, 800 staff users). Technical metrics are green, but **weekly active usage is 31%** of target users, the customer team has one part-time admin, and your FDE engagement ends in 4 weeks. Renewal review is in 90 days. Objective: lift adoption to ≥65% WAU, hand over operations the customer can actually run, and leave runbooks/evals that survive your departure. Constraints: no new features promised; customer team capacity ~0.5 FTE; change management is the customer's, influence is yours.
 
-You are the AI engineering lead facing this situation: **FDE: Adoption, Handover and Runbook Design After Launch**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- Why are non-users not using it? *To segment: unaware, tried-and-failed, workflow mismatch, manager discouragement. Assume mixed; measure before acting.*
+- Who owns it after handover? *Named customer owner + admin; if unnamed, that is the first fix.*
+- What breaks most often? *Assumed: intake-form template changes, EHR integration token expiry, prompt tweaks by well-meaning staff.*
+- Renewal success criteria? *WAU, handling-time saved, quality gates — agree numbers now.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Diagnose adoption by segment, fix the top friction in workflow (not features), build operational muscle through paired runbook drills, and transfer ownership with evidence (customer runs an incident drill and a release without you). Handover is a capability transfer, not a document dump.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+800 staff, WAU 31% -> funnel diagnosis
+  never tried 38% | churned 19% | occasional 12% | active 31%
+Fixes: EHR sidebar embed, top-2 form extraction, peak latency
+      manager cascade + champions + feedback loop
+Handover: runbooks + drills (customer runs unaided)
+  wks1-2 FDE leads -> wk3 customer leads -> wk4 solo
+Target WAU >=65% before renewal review (90 days)
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### Adoption diagnosis (hypothetical funnel)
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+```
+Target users 800; WAU 31% = 248
+  Never tried            38% (304) — awareness/manager cascade gap
+  Tried once, churned    19% (152) — first-task failure or slow response
+  Occasional             12% (96)
+  Weekly active          31% (248)
+Top friction from interviews/logs:
+  - Agent lives in separate tab; intake workflow is in EHR (context switch)
+  - First-task success 74%; failures cluster on 2 intake form types
+  - Response p95 6.8s during clinic peak
+Value at stake: handling-time saving measured 4.2 min/task for actives;
+  at 65% WAU (520 users x 18 tasks/week) = 655 hrs/week saved
+  vs current 313 hrs/week; renewal case doubles on adoption alone
+```
+
+### Adoption plan (4 weeks)
+
+1. **Embed in workflow:** EHR sidebar launch with patient context pre-filled (integration already scoped; prioritise over features). Removes the context switch cited by 61% of churned users.
+2. **Fix first-task failure:** top-2 intake form types get template-specific extraction + eval cases; first-task success target ≥88%.
+3. **Peak latency:** concurrency pool for clinic hours, cache form templates; p95 target <3.5s.
+4. **Manager cascade:** team-lead dashboard (usage, time saved by team), 15-min huddles, champion users per clinic (12 champions, office hours).
+5. **Feedback loop in-product:** thumbs + reason codes, weekly triage with customer owner; visible "you asked, we fixed" notes.
+
+### Handover package
+
+| Artifact | Content | Acceptance test |
+|---|---|---|
+| Runbook: incidents | Safe-mode flags, rollback, escalation contacts, comms templates | Customer admin runs drill unaided |
+| Runbook: weekly ops | Eval run, quality sampling, cost/usage report, template-change procedure | Two consecutive weeks run by customer |
+| Release procedure | Prompt/model change via eval gate + canary | Customer ships one minor change solo |
+| Access/ownership | Named owner, admin, on-call rota, vendor escalation path | Signed RACI |
+| Metrics dashboard | WAU, success, latency, cost, quality by segment | Reviewed in renewal prep |
+
+Paired operations: weeks 1–2 FDE leads, customer shadows; week 3 customer leads, FDE shadows; week 4 customer solo, FDE on call. Knowledge gaps found in drills become runbook edits same day.
+
+**Recommendation:** adoption fixes (embed, first-task, latency) plus paired-operations handover with drill-based acceptance; renewal narrative built on WAU and hours saved trend.
+
+## Two alternates, when each wins
+
+- **Extended FDE embed (another quarter).** Wins if customer cannot staff ownership and renewal value justifies cost. Loses as default: dependency deepens, adoption problems get masked by your presence.
+- **Documentation-only handover.** Wins for simple, stable deployments with a strong customer team. Loses here: 0.5 FTE admin, adoption fragile, untested runbooks fail at first incident.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Adoption playbook (funnel segmentation, champion network, workflow embedding) and handover drills become reusable FDE assets across customers; per-customer tailoring stays in workflow specifics. At portfolio scale, WAU and handover-readiness scores predict renewal better than technical SLOs — track them.
 
 ## Deployment — AWS / Google Cloud / Azure
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+| Capability | AWS | Google Cloud | Azure |
+|---|---|---|---|
+| Usage/quality dashboards | QuickSight/CloudWatch | Looker Studio/BigQuery | Power BI/Azure Monitor |
+| Flags/rollback | AppConfig | Remote Config | App Configuration |
+| EHR integration | HealthLake/FHIR APIs | Healthcare API | Health Data Services |
+| Alerting | CloudWatch → PagerDuty | Cloud Monitoring | Azure Monitor |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Tooling is secondary; named ownership, drills and adoption metrics are the deliverables.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Declaring success on technical SLOs while WAU flatlines; renewal follows usage.
+- Training sessions as adoption strategy; workflow embedding beats webinars.
+- Runbooks written but never drilled; first incident exposes every gap.
+- Handover to a team, not a named owner; diffusion of responsibility.
+- FDE keeps fixing things in final weeks, hiding customer's capability gaps.
+- No agreed renewal metrics; 90-day review becomes opinion contest.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**WAU rises to 52%, short of 65%?** Segment remaining non-users; if workflow mismatch dominates, scope phase-2 integration; renewal case uses trend + hours saved, honestly.
+**Customer owner leaves mid-handover?** RACI backup named from day one; drills recorded; sponsor escalation for replacement within a week.
+**Admin makes a bad prompt change after handover?** Eval gate + canary + rollback in release procedure; change log reviewed weekly for first month.
+**Champions burn out?** Rotate, recognise in team metrics, cap office hours; champions are volunteers with day jobs.
+**Renewal asks for discount due to low adoption?** Counter with measured hours saved and adoption trend; offer success-plan milestones instead of price cuts.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Adoption funnel segmented with friction quantified — 25 pts
+- Workflow embedding over feature/training fixes — 20 pts
+- Drill-based handover acceptance, paired operations — 25 pts
+- Named ownership/RACI and renewal metrics agreed — 15 pts
+- Value maths tied to WAU — 15 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"The system is green and adoption is 31% — renewal follows usage, so we diagnose the funnel: 38% never tried, 19% churned after a failed first task, and the agent lives in the wrong tab. Fixes are workflow embedding in the EHR sidebar, first-task success on the two failing form types, and peak latency under 3.5 seconds, plus champions and manager dashboards. Handover is paired operations over four weeks ending with the customer running an incident drill and a release solo. At 65% weekly usage, hours saved double to about 655 a week — that trend is the renewal case."

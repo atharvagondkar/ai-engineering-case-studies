@@ -73,73 +73,67 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="browser-agent-for-legacy-web-workflows">Browser Agent for Legacy Web Workflows</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Browser Agent for Legacy Web Workflows</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Operations team performs 30k tasks/month in legacy web portals with no APIs: insurer portals, government sites, supplier EDI web UIs — data entry, status checks, document downloads. Each takes a human 11 minutes. Build a browser agent that completes them reliably. Constraints: sites change without notice, sessions expire, CAPTCHAs/MFA exist, some actions are irreversible (submit claim), credentials are sensitive, terms of service and audit requirements apply.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>How many distinct workflows/sites? 14 sites, 38 workflows; top 10 workflows = 80% volume.</li>
+<li>Human-in-loop acceptable? Yes: agent prepares, human approves irreversible submits initially.</li>
+<li>Credentials: per-site service accounts where allowed, vaulted; MFA via TOTP seeds in vault where policy permits.</li>
+<li>Success bar: ≥92% task completion without human rescue on top workflows; zero wrong submissions.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Hybrid: deterministic playbooks + agent fallback.</strong> For each workflow, record a playbook: DOM selectors/accessibility tree targets, steps, validations, expected page states. Agent executes playbook steps with per-step verification (element present, value set, page title/URL matches); on mismatch, a vision+DOM LLM agent attempts recovery (find equivalent element, handle popup/banner) within a step budget, else escalates to human with screenshot + state. Pure free-form browsing is the fallback, not the default — reliability maths demands it (below).</p>
+<p><strong>Perception:</strong> Accessibility tree + DOM snapshot primary (cheap, precise); screenshot + vision model when DOM is canvas/shadow-DOM hostile or for verification of visual state. Element grounding by role/label/text, never raw coordinates alone when a selector exists.</p>
+<p><strong>Safety:</strong> Action risk tiers: read/navigate free; form-fill free; submit/pay/delete requires approval (initially human, later policy-based for proven workflows); allowlisted domains only; downloads scanned; credentials injected by vault into browser, never visible to the model; full session recording (DOM diffs + screenshots) for audit and playbook repair.</p>
+<p><strong>Self-healing:</strong> Failed selectors trigger candidate re-grounding; successful recoveries proposed as playbook updates reviewed by ops engineer; site-change detection via nightly smoke runs of read-only paths.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Task -&gt; playbook step -&gt; verify page state --ok--&gt; next step
+              | mismatch
+              v
+      vision+DOM recovery (step budget)
+              | fail / irreversible action
+              v
+      human rescue / approval gate
+Credentials: vault -&gt; browser only, never to model
+Session recording -&gt; playbook patch proposal -&gt; ops review</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Human baseline</td><td>30k tasks × 11 min × $28/hr loaded</td><td>~$154k/mo</td></tr>
+<tr><td>Agent cost/task</td><td>~35 steps; DOM context 6k tok/step small model + vision on 20% steps</td><td>~$0.55 model + $0.25 browser compute ≈ $0.80</td></tr>
+<tr><td>Completion (hypothetical)</td><td>Playbook path 94% × recovery of half the rest</td><td>~97% top workflows; 88% long tail</td></tr>
+<tr><td>Human rescue cost</td><td>5% × 30k × 11 min × $28/hr</td><td>~$7.7k/mo</td></tr>
+<tr><td>Net saving</td><td>$154k − ($24k agent + $7.7k rescue + $12k platform)</td><td>~$110k/mo</td></tr>
+<tr><td>Reliability maths</td><td>Free-form agent 98% per-step success, 35 steps</td><td>0.98^35 = 49% task success — hence playbooks + verification</td></tr>
+<tr><td>Latency</td><td>Playbook step 0.8s; agent recovery step 4–6s</td><td>Median task 45s vs 11 min human</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Eval: golden task suite per workflow on staging/mirror sites + recorded-page replay; metrics: completion rate, wrong-action rate (target 0 on submits), rescue rate, steps/task, cost/task. Every production failure classified: site change, data exception, agent error, auth/session — playbook fixes prioritised by volume × failure rate.</p>
+<h2 id="decision">Decision</h2>
+<p>Playbook-first browser automation with verified steps, LLM recovery, approval gates on irreversible actions, vaulted credentials invisible to the model. Quantified: per-step reliability compounding (0.98^35≈49%) kills pure free-form agents for 35-step workflows; playbooks lift completion to ~97% at ~$0.80/task vs ~$5.10 human.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Pure vision agent (screenshot→click):</strong> generalises to new sites instantly, slow/expensive, compounding errors; wins for one-off long-tail tasks, not 30k/month operations.</li>
+<li><strong>RPA (UiPath-style) without LLM:</strong> reliable until sites change, brittle selectors, no recovery; wins in frozen enterprise desktops.</li>
+<li><strong>Negotiate APIs / EDI with counterparties:</strong> correct long-term for top partners, 6–18 month timelines; agent bridges meanwhile and its usage data prioritises API business cases.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (300k tasks/mo, 200 sites): playbook factory (record → generate → test), browser fleet autoscaling, per-site health dashboards. 100×: agent operates across the open web for consumers — trust, ToS, anti-bot arms race and liability dominate; verified agent identity and site opt-in protocols become necessary infrastructure.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: ECS/Fargate browser workers (Playwright), Secrets Manager vault, S3 session recordings, Bedrock vision/text models. GCP: Cloud Run jobs, Secret Manager, Vertex AI. Azure: Container Apps, Key Vault, Azure OpenAI vision. All: isolated browser profiles per task, egress allowlist proxy, no credential material in prompts/logs.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0013-personal-assistant-with-long-term-memory.html'>&larr; Personal Assistant With Long-Term Memory</a><a class='next' href='0015-llm-as-judge-eval-platform-you-can-trust.html'>LLM-as-Judge Eval Platform You Can Trust &rarr;</a></nav>
+<p>Model seeing passwords/OTP seeds; submitting with wrong customer data because form pre-fill from previous session persisted; CAPTCHA solving against site policy (route to human instead); silent site change shifting a dropdown default; retrying a submit that actually succeeded (duplicate claim); screenshots containing PII retained without policy.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Site redesign breaks 6 playbooks overnight.</strong> Smoke tests detect, affected workflows pause to human queue, recovery agent re-grounds selectors, reviewed updates redeploy; SLA communication uses queue depth.</p>
+<p><strong>Q: MFA push required per login.</strong> Session persistence with secure profile storage, login batching; where policy forbids automation, human completes MFA then agent continues.</p>
+<p><strong>Q: Agent filled correct data but wrong customer record.</strong> Pre-submit verification step compares record identifiers against task payload; mismatch blocks approval.</p>
+<p><strong>Q: Counterparty bans automation in ToS.</strong> Workflow removed from agent scope, API/partner route pursued; legal review is part of onboarding each site.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Playbook exhibit: an insurer status-check workflow runs 22 verified steps in 38 seconds; when the portal adds a cookie banner, recovery dismisses it, completes the task, and proposes a playbook patch inserting a banner-dismiss step. An ops engineer approves the patch in two minutes, and the next thousand runs take the fast path again.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: reliability compounding maths, playbook+recovery hybrid, approval tiers, credential isolation, failure taxonomy. Weak: screenshot-clicking agent demo. Closing: "Thirty-five steps at 98% each is a coin flip, so we run verified playbooks first and use the model to recover when pages change — with humans approving irreversible submits and credentials never entering the prompt. That turns eleven-minute manual tasks into 45-second, auditable ones at under a dollar each."</p></article><nav class='pager'><a href='0013-personal-assistant-with-long-term-memory.html'>&larr; Personal Assistant With Long-Term Memory</a><a class='next' href='0015-llm-as-judge-eval-platform-you-can-trust.html'>LLM-as-Judge Eval Platform You Can Trust &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

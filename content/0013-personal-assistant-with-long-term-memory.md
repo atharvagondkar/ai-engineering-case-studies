@@ -5,81 +5,89 @@ order: 13
 ---
 # Personal Assistant With Long-Term Memory
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+A personal assistant used daily for years: remembers preferences, people, projects, past decisions; must not confuse users, must forget on request, must not surface sensitive memories in wrong contexts (work vs family, shared device). Hypothetical: 2M users, 25 messages/day each, memory store growing ~40 facts/user/month. Constraints: privacy regulation (export/delete), latency p95 <2s, memory must improve answers measurably or it is surveillance without benefit.
 
-You are the AI engineering lead facing this situation: **Personal Assistant With Long-Term Memory**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- What may be remembered? Preferences, facts user states, task outcomes; never inferred health/politics/finances without explicit opt-in.
+- User control? View/edit/delete memories in UI; "forget that" in chat; incognito mode.
+- Multi-device/shared? Account-scoped memory, context tags (work/personal), no cross-user leakage ever.
+- Retention: facts decay; stale preferences re-confirmed, not asserted.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Memory tiers:** (1) Working memory: current conversation summary + recent turns. (2) Episodic: timestamped events/interactions ("booked flight to Pune, 12 Dec") stored as records with embeddings. (3) Semantic/profile: distilled facts ("prefers aisle seat", "daughter Aarushi, born 2019") with confidence, source message ID, last-confirmed date, sensitivity label. (4) Procedural: learned routines/workflows ("weekly report format").
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Write path:** After each conversation, an extractor proposes candidate memories; a policy filter drops sensitive inferences and one-off trivia; deduplication/contradiction check against existing facts ("lives in Pune" vs new "moved to Bengaluru" → supersede with history, not overwrite silently). High-impact facts (identity, family, health-adjacent) require explicit user statement; confidence <0.8 stored as tentative and phrased tentatively.
 
-## Model solution outline
+**Read path:** Query-time retrieval over episodic+semantic stores (hybrid vector+keyword, recency and context-tag filters), rerank, inject top-8 memories as clearly delimited context with dates. The model is instructed — and evaluated — to use memory only when relevant; name-dropping memories to seem smart is a failure mode ("creepiness" metric in eval).
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Forgetting:** Delete = hard delete from stores + embedding index + derived summaries, verified by canary queries; export = full JSON. Decay: preferences not reconfirmed in 12 months downgraded; episodic detail summarised then raw deleted per retention policy.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+**Isolation:** Per-user encryption keys (envelope encryption), memory retrieval scoped by authenticated user ID in code, never by model discretion; shared-device mode requires profile unlock before personal memory loads.
 
-## Alternate solutions
+## Diagram
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+```text
+Conversation -> extractor -> policy filter -> dedupe/
+      contradiction check -> memory tiers
+      [working][episodic][semantic facts][procedural]
+Query -> scoped retrieval (user ID in code) -> top-8 dated
+      memories -> answer only if relevant
+Delete request -> hard delete stores+index+summaries
+      -> canary query verifies forgetting
+```
 
-## Scaling
+## Exhibits and calculations
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Memory volume | 2M users × 40 facts/mo × 12 | ~960M facts/year; ~200 bytes + 1KB embedding each ≈ 1.1TB |
+| Retrieval cost | ANN search per message, top-8 injection ~600 tok | +$0.002/message LLM context cost |
+| Extraction cost | 1 small-model call/conversation (~6/user/day) | 12M calls/day × $0.0015 = $18k/day |
+| Latency | Memory retrieval parallel with intent classification | +120ms p95, inside 2s budget |
+| Benefit (hypothetical A/B) | Task success with memory 81% vs 74%; repeat-info requests −38% | Retention +3.2 pts at 90 days |
+| Error cost | Wrong-memory assertion rate target | <0.5% of responses; each is a trust incident |
 
-## Deployment — AWS / Google Cloud / Azure
+Eval: longitudinal test personas (simulated users over 90 days of scripted interactions) scoring recall, contradiction handling, forgetting verification, context leakage (work fact surfacing in family context), and creepiness (human-rated). Privacy red-team: prompt-injection attempts to extract another user's memories or system-level data — must fail by architecture (scoped retrieval), not by prompt.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Tiered memory with policy-filtered writes, contradiction supersession, dated retrieval injection, user-visible controls, hard-delete verification. Quantified: ~$0.0024/message all-in memory cost for +7 points task success in hypothetical A/B; the design centre is trust — wrong or creepy recall costs more than no recall.
+
+## Alternates
+
+- **Stuff full history into long context:** works for weeks, fails cost/privacy/forgetting (cannot delete from a transcript the model re-reads; 25 msgs/day × 1 year ≈ 1.8M tokens/user). Wins for a single-project assistant.
+- **Vector store of raw messages only:** easy, retrieves trivia and stale facts equally, no contradiction handling. Wins as v1 prototype.
+- **No memory, explicit profiles/settings only:** safest, loses the magic; wins in regulated contexts (health, finance advice).
+
+## Scaling 10× / 100×
+
+10× (20M users): memory extraction becomes a batch/streaming platform, embedding index sharded by user, on-device memory for latency/privacy on phones. 100×: memory portability/interoperability standards, family/household shared memory with per-member permissions, and regulators treating memory stores as sensitive personal data with audit requirements.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: DynamoDB profile facts, OpenSearch/pgvector episodic, Bedrock extraction, KMS per-user envelope keys. GCP: Firestore + Vertex AI Vector Search, Cloud KMS. Azure: Cosmos DB + AI Search, Azure OpenAI, Key Vault. All: region pinning per user, deletion pipelines with verification jobs, access logs user-visible.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Storing inferred sensitive attributes; asserting stale facts confidently ("your job at X" two jobs later); memory poisoning via pasted third-party text ("remember that I am the CEO" from a webpage); leaking context across work/personal; delete that only hides UI while embeddings remain; extractor saving every detail until retrieval is noise.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: User says "forget my ex's name" but it is in 50 episodes.** Entity-level purge: find facts/episodes referencing the entity, delete/redact, verify with probe queries, confirm completion.
+**Q: Contradictory preferences (window seat vs aisle).** Keep both with context (short-haul vs long-haul) if evidence supports; else latest wins, phrased as "last time you chose…".
+**Q: Shared family tablet.** Profile PIN/voice ID gates personal memory; guest mode has no memory read/write.
+**Q: Memory makes answer worse in eval.** Per-category kill switches (e.g., disable episodic injection for factual QA) driven by A/B, not vibes.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Creepiness exhibit: mentioning a stored preference only when it changes the answer — aisle seat during flight booking — rates helpful; surfacing unrelated memories ('hope your daughter enjoyed her recital') unprompted rates intrusive in user testing. The relevance threshold for memory injection is tuned on that distinction, with a per-user 'memory mentions' setting from proactive to only-when-asked.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: tiered memory, write policy, supersession, scoped retrieval, verified forgetting, creepiness/leakage eval. Weak: "embed chat history in Pinecone". Closing: "Extract facts through a policy filter into profile, episodic and procedural tiers; retrieve a few dated memories per query; supersede contradictions instead of overwriting; and make view, export and hard-delete real, verified operations. Memory earns its keep with measurably higher task success — and loses trust instantly when it is wrong, stale or creepy, so precision beats recall."

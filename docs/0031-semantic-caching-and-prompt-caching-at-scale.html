@@ -73,73 +73,96 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="semantic-caching-and-prompt-caching-at-scale">Semantic Caching and Prompt Caching at Scale</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Semantic Caching and Prompt Caching at Scale</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A support-answering product handles <strong>8M queries/day</strong>. Analysis shows heavy repetition: the top 1,000 distinct intents cover 41% of volume, and every request carries a 1,800-token static system/policy prompt. Spend is $14,200/day; p50 latency 1.6s. Objective: cut cost ≥45% and p50 latency below 700ms via caching, with <strong>zero tolerance for serving a stale policy answer</strong> (refunds, pricing) and no cross-tenant leakage. Constraints: answers personalised by account tier and language (14 languages); policy content updates ~3x/week.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>How identical are "repeated" queries? <em>Exact-string repeats 18%; paraphrases of same intent another ~25%.</em></li>
+<li>Which answers are volatile? <em>Pricing/refund/order-status: must be fresh or explicitly timestamped. How-to content: stable for weeks.</em></li>
+<li>Personalisation dimensions? <em>Tier (3) × language (14) = 42 variants per intent; account-specific data must never enter a shared cache.</em></li>
+<li>Freshness mechanism today? <em>Policy docs versioned in CMS with publish events.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Separate the two caches: <strong>prompt caching</strong> (provider-side KV reuse of the static prefix — exact, safe, no staleness risk) and <strong>semantic caching</strong> (our side, reuse of whole answers for similar queries — powerful, dangerous). Apply prompt caching everywhere first; apply semantic caching only to intents classified stable, keyed by tenant-safe dimensions, invalidated by content version.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Query -&gt; strip account entities -&gt; semantic cache lookup
+      partition: intent x tier x language x policy version
+      cosine &gt;= 0.96 + intent agree? --yes--&gt; cached answer
+      | no
+      v
+Static prefix (prompt cache) + query -&gt; model -&gt; answer
+      -&gt; cache only allow-listed stable intents, TTL 24h
+Policy publish -&gt; version key changes -&gt; stale entries orphaned</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="layer-1-prompt-prefix-caching">Layer 1: prompt (prefix) caching</h3>
+<pre><code>Static prefix        1,800 of 2,300 avg input tokens
+Cache hit rate       85% (prefix identical; misses after deploys/TTL expiry)
+Cached price         10% of normal input price (assumed provider terms)
+Input cost factor    (500 + 1,800x(0.15 + 0.85x0.10))/2,300 = 923/2,300 = 0.40
+TTFT benefit         prefill of 1,800 tok skipped on hits: ~-280ms p50</code></pre>
+<p>Input spend falls 60% with zero quality risk — this layer is not a trade-off, just engineering hygiene: static content first, variables after the breakpoint, one canonical prefix per (tier, language) so variants do not fragment the cache.</p>
+<h3 id="layer-2-semantic-answer-cache">Layer 2: semantic answer cache</h3>
+<p>Design: embed the normalised query (strip account IDs, order numbers — or refuse caching if present), ANN lookup within the (intent-class, tier, language, policy-version) partition, serve cached answer if cosine similarity ≥ threshold τ. Threshold is the whole game:</p>
+<div class='table-wrap'><table><thead><tr><th>τ</th><th>Hit rate on stable intents</th><th>Wrong-answer rate (audited, hypothetical)</th><th>Verdict</th></tr></thead><tbody>
+<tr><td>0.90</td><td>52%</td><td>2.8%</td><td>Too loose — near-miss intents collide ("cancel order" vs "cancel subscription")</td></tr>
+<tr><td>0.94</td><td>41%</td><td>0.7%</td><td>Still above 0.5% guardrail</td></tr>
+<tr><td><strong>0.96</strong></td><td><strong>34%</strong></td><td><strong>0.3%</strong></td><td><strong>Chosen; plus intent classifier must agree</strong></td></tr>
+<tr><td>0.98</td><td>19%</td><td>0.1%</td><td>Safe but leaves money behind</td></tr>
+</tbody></table></div>
+<p>Belt and braces: cache only allow-listed stable intents (~55% of volume), require intent-classifier agreement with the cached entry, embed the policy version in the key so a CMS publish instantly orphans stale entries, TTL 24h regardless, and never cache answers containing account-specific entities (detected pre-cache; those requests bypass entirely).</p>
+<h3 id="combined-economics">Combined economics</h3>
+<pre><code>Baseline            $14,200/day, p50 1,600ms
+Semantic hits       55% stable x 34% hit = 18.7% of queries served from cache
+                    at ~$0.0002 lookup vs $0.0018 full cost; p50 ~90ms
+Remaining 81.3%     prompt caching cuts their input cost 60%
+Blended spend       ~$14,200 x (0.187x0.11 + 0.813x0.58) = ~$6,980/day  (-51%)
+Blended p50         cache hits 90ms pull median to ~640ms</code></pre>
+<p>Cache storage is trivial: 1,000 intents × 42 variants × ~2KB = 84MB hot set; even 5M entries with embeddings (384-dim fp16 = 768B + payload) ≈ 10GB in a vector-capable Redis-class store.</p>
+<p><strong>Recommendation:</strong> prompt caching in week 1 (no risk), semantic cache behind allow-list + τ=0.96 + version-keyed invalidation in weeks 2–3, audited weekly on 1,000 sampled cache hits with automatic τ tightening if wrong-answer rate exceeds 0.5%.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Exact-match cache only</strong> (normalised string hash). Wins when queries come from UI buttons/templates (high exact-repeat) or risk tolerance is zero. Here exact repeats are 18%, so it caps savings near 15% — safe but leaves the paraphrase majority uncached.</li>
+<li><strong>Precompute top-intent answers offline</strong> (generate/approve 1,000×42 variants on each policy publish, serve statically). Wins when intent set is small and content changes are batched; answers get human review before serving. Loses when long-tail phrasing needs generated nuance or variants explode (tiers × languages × regions).</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x (80M queries/day) semantic-cache lookup itself needs care: partition by language/intent, keep hot set in memory, ANN p99 &lt;20ms or the cache adds latency instead of removing it. Hit rate improves with volume (more repeats per intent) while prompt-cache economics stay flat — caching is one of the few levers that gets <em>better</em> at scale. At 100x, invalidation fan-out and cross-region consistency of the version key become the design centre.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Prompt caching</td><td>Bedrock prompt caching</td><td>Vertex AI context caching</td><td>Azure OpenAI prompt caching</td></tr>
+<tr><td>Semantic cache store</td><td>ElastiCache Valkey (vector) / OpenSearch</td><td>Memorystore Redis / Vertex Vector Search</td><td>Azure Cache for Redis / AI Search</td></tr>
+<tr><td>Embeddings</td><td>Bedrock Titan Embeddings</td><td>Vertex text embeddings</td><td>Azure OpenAI embeddings</td></tr>
+<tr><td>Invalidation events</td><td>EventBridge from CMS</td><td>Pub/Sub</td><td>Event Grid</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Keep the semantic cache in-region with the serving tier; a cross-region lookup eats the latency win.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Caching volatile intents (price/refund/status) — the first stale refund answer costs more than a year of savings.</li>
+<li>Similarity threshold tuned on hit rate instead of audited wrong-answer rate.</li>
+<li>Personal data in cache keys or payloads: one tenant's answer served to another is a breach, not a bug.</li>
+<li>Policy update without invalidation path; version-in-key makes publish atomic.</li>
+<li>Embedding model change silently invalidates similarity geometry; version the cache by embedding model too.</li>
+<li>Cache stampede after TTL expiry on a hot intent; jitter TTLs, single-flight regeneration.</li>
+<li>Measuring savings on cache-hit requests only, ignoring lookup cost on misses.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Wrong cached answer served — response?</strong> Kill-switch per intent (bypass cache), purge partition, audit how it passed τ and intent agreement, tighten τ for that intent family before re-enabling.</p>
+<p><strong>Hit rate far below simulation?</strong> Usually query normalisation (IDs, dates, names inflate distance) or prefix fragmentation. Inspect near-miss similarity distribution before lowering τ.</p>
+<p><strong>Multilingual quality of embeddings?</strong> Evaluate τ per language; low-resource languages often need lower τ or language-specific models — never assume one threshold fits 14 languages.</p>
+<p><strong>Personalised-but-stable answers?</strong> Cache the template with slots, fill account data at serve time from source systems; never cache the filled version.</p>
+<p><strong>When is semantic caching wrong entirely?</strong> High-stakes, low-repeat, fast-changing domains (medical, legal advice); prompt caching still applies there.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Prompt vs semantic cache separated, risk profiles distinct — 20 pts</li>
+<li>Threshold chosen from wrong-answer audit, not hit rate — 25 pts</li>
+<li>Version-keyed invalidation, tenant-safe partitioning — 20 pts</li>
+<li>Combined economics with lookup costs included — 20 pts</li>
+<li>Alternates (exact-match, precompute) with win conditions — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0030-self-hosting-llms-quantisation-batching-gpu-economics.html'>&larr; Self-Hosting LLMs: Quantisation, Batching, GPU Economics</a><a class='next' href='0032-on-device-ai-for-a-mobile-app-offline-first.html'>On-Device AI for a Mobile App (Offline-First) &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Two caches, two risk profiles. Prompt caching reuses the 1,800-token static prefix at 85% hit rate and cuts input cost 60% with zero quality risk — ship that first. Semantic caching serves whole answers for paraphrased repeats, but only for allow-listed stable intents, at a similarity threshold of 0.96 chosen from audited wrong-answer rate, keyed by tier, language and policy version so a publish invalidates instantly and tenants never share entries. Combined: $14,200 to about $7,000 a day, p50 from 1.6 seconds to roughly 640 milliseconds, with a weekly audit that tightens the threshold if errors creep past half a percent."</p></article><nav class='pager'><a href='0030-self-hosting-llms-quantisation-batching-gpu-economics.html'>&larr; Self-Hosting LLMs: Quantisation, Batching, GPU Economics</a><a class='next' href='0032-on-device-ai-for-a-mobile-app-offline-first.html'>On-Device AI for a Mobile App (Offline-First) &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#layer-1-prompt-prefix-caching'>Layer 1: prompt (prefix) caching</a><a class='toc-3' href='#layer-2-semantic-answer-cache'>Layer 2: semantic answer cache</a><a class='toc-3' href='#combined-economics'>Combined economics</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

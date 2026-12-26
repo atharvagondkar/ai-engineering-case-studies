@@ -5,81 +5,86 @@ order: 15
 ---
 # LLM-as-Judge Eval Platform You Can Trust
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Ten product teams ship LLM features; each grades quality differently, mostly by vibes and spot checks. Build an eval platform with LLM-as-judge scoring that teams trust for release gates. Hypothetical: 60 eval suites, 400k judged items/month, judges must correlate with human experts (target Cohen's κ ≥0.7 on binary pass/fail), cost per judgement < $0.02, results reproducible and auditable.
 
-You are the AI engineering lead facing this situation: **LLM-as-Judge Eval Platform You Can Trust**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- What is judged? RAG answers, agent trajectories, summaries, tone/safety — rubric per use case, not one universal score.
+- Human labels available? Each suite needs 200–500 expert-labelled items for calibration; platform helps collect them.
+- Release gating or monitoring? Both: CI gates on suites, sampled production judging for drift.
+- Judge model choice: frontier model for calibration, smaller distilled judges for volume where validated.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Rubric-first design:** Each suite defines criteria with anchored scales (e.g., groundedness 1–5 with examples per level), pass thresholds, and reference answers where applicable. Judge prompts are versioned artefacts, reviewed like code; changes require recalibration against the human-labelled set before deployment.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Bias controls:** Position bias (pairwise comparisons run both orders, inconsistent = tie/flag), verbosity bias (rubric explicitly penalises padding; length-normalised checks), self-preference (judge model family differs from generator where feasible, or bias measured on calibration set), formatting bias (strip markdown styling variants in A/B). Pointwise rubric scoring preferred over pairwise for gating (stable thresholds); pairwise for model selection.
 
-## Model solution outline
+**Calibration pipeline:** Human labels → judge agreement report (κ, confusion matrix, per-criterion error analysis) → rubric/prompt iteration until κ≥0.7 → judge frozen for the suite version. Ongoing: 2% of production judgements human-audited; agreement drift alerts; judge model upgrades treated as new judge requiring recalibration (silent provider model updates pinned by version where possible).
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Platform mechanics:** Dataset registry (versioned, deduplicated, PII-scrubbed), eval runner (parallel judging, caching by item+judge version, cost tracking), results store with item-level drill-down, CI integration (gate fails if score drops >1.5 pts or safety criterion regresses), production sampling pipeline with drift dashboards.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+**Ensemble option for high stakes:** 3 judges (different models/prompts) with majority vote on safety-critical suites; disagreement routes to human.
 
-## Alternate solutions
+## Diagram
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+```text
+Suite rubric (anchored) -> calibration set (human labels)
+      -> judge agreement kappa >= 0.7? --no--> fix rubric
+      -> frozen judge -> CI eval runner -> gate
+Production sample 2% -> human audit -> drift alert
+Bias controls: order swap, length check, judge != generator
+```
 
-## Scaling
+## Exhibits and calculations
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Judging volume | 400k items/mo × 1.3 criteria avg | 520k judgements |
+| Cost/judgement | 2.5k tok in / 300 out, mid model | ~$0.006; ensemble suites ~$0.018 |
+| Monthly cost | 520k × $0.007 blended + human audit 2% × 8k × $1.50 | ~$3.6k model + $12k human audit |
+| Human-only alternative | 400k × 3 min × $30/hr | $600k/mo — judging is 40× cheaper even with audit |
+| Calibration set | 300 items × 2 human raters × 3 min | ~30 expert-hours per suite, one-off |
+| Statistical power | Suite n=500, score SD 18 pts | SE ≈ 0.8 pt; detect ≥2 pt regressions reliably |
+| Agreement target | κ≥0.7 binary; Spearman ≥0.8 ordinal | Below this, judge is advisory only, no gating |
 
-## Deployment — AWS / Google Cloud / Azure
+Worked calibration example (hypothetical): judge v1 κ=0.52; error analysis shows verbosity bias (long wrong answers scored high) and rubric ambiguity on "partially grounded". Fix: anchored examples + explicit penalty + claim-level checking instruction → κ=0.74. The lesson the platform encodes: judge quality comes from rubric + calibration loop, not model size alone; a frontier judge with a vague rubric underperforms a mid judge with anchors.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Latency: CI suite 500 items judged in parallel <4 min; production sampling near-real-time with 15-min aggregation.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Decision
+
+Rubric-anchored, calibration-gated LLM judges with bias controls, human audit sampling, and CI release gates. Quantified: ~$16k/mo all-in vs $600k human-only at hypothetical volume, with κ≥0.7 as the licence to gate releases — below that, scores are dashboards, not gates.
+
+## Alternates
+
+- **Human eval only:** gold standard, slow/expensive, inconsistent across raters without rubric discipline anyway; wins for small high-stakes suites.
+- **Reference-based metrics (exact match, ROUGE, embedding similarity):** cheap and objective, blind to correctness nuances; wins for extraction/classification tasks with deterministic answers — use them there instead of judges.
+- **User feedback as eval (thumbs, retention):** real but sparse, biased, lagging; wins as production guardrail complement, not pre-release gate.
+
+## Scaling 10× / 100×
+
+10× (4M items/mo): distilled judge models fine-tuned on calibrated judgements (cost/judgement →$0.001), active learning to select human-audit items where judges disagree. 100×: eval becomes continuous production assurance — every response judged by cheap models, frontier judges on samples, regulators/auditors consuming eval evidence; judge gaming (models optimising rubric quirks) becomes a first-order risk requiring held-out rotating rubrics.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Bedrock judge models, Step Functions eval runners, S3 dataset registry, QuickSight dashboards. GCP: Vertex AI, Cloud Run jobs, BigQuery results. Azure: Azure OpenAI, Container Apps jobs, Fabric analytics. All: dataset access controls (eval data contains production PII), judge prompts/data residency per policy, immutable results log for audit.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Gating releases on an uncalibrated judge; rubric that rewards length/confidence; judge and generator same model family inflating scores; eval set leakage into training data; averaging criteria so safety failures hide inside a good mean; provider silently updating judge model and shifting scores.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Teams dispute a failing gate.** Item-level drill-down with judge rationale + human audit appeal path; if audit overturns >10%, judge recalibration triggered.
+**Q: Judge scores drift up while users complain.** Production audit agreement + user-feedback correlation monitored; divergence freezes gating until recalibrated.
+**Q: New use case has no human labels.** Platform bootstraps: expert labels 200 items via labelling UI before judge is trusted; interim metrics are reference-based only.
+**Q: Generator team optimises to the rubric.** Rotating held-out items, periodic rubric refresh, human spot audits weighted to top-scoring outputs.
 
-## Rubric
+## Rubric and 60–90s closing
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
-
-## 60-90 second closing
-
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: calibration κ gates, bias controls, anchored rubrics, human audit loop, statistical power. Weak: "GPT-4 scores answers 1–10" with no validation. Closing: "A judge earns trust the same way a human rater does: anchored rubric, measured agreement with experts, bias checks, and ongoing audit. Platformise that loop — versioned rubrics, calibration sets, CI gates only above κ 0.7 — and evals become cheap enough to run on everything while staying honest enough to block a release."

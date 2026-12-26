@@ -73,73 +73,64 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="synthetic-training-data-for-a-rare-language-task">Synthetic Training Data for a Rare-Language Task</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Synthetic Training Data for a Rare-Language Task</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Build a support-intent classifier + response drafter for Assamese (or any low-resource language): only 800 labelled examples exist, native-speaker annotators are scarce, base models handle the language poorly. Target: intent accuracy ≥88% across 24 intents, drafted replies acceptable to agents ≥80%. Hypothetical volume 60k conversations/month. Synthetic data is necessary — and must not teach the model a translated-English caricature of the language.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>What native resources exist? 800 gold examples, some monolingual text (news, Wikipedia), bilingual speakers on team (3), no large parallel corpus.</li>
+<li>Script/register: native script primary, Romanised input common; formal vs colloquial matters for replies.</li>
+<li>Base model: multilingual model with some Assamese; fine-tuning feasible.</li>
+<li>Error cost: misrouted intent = delay; wrong drafted reply caught by agent review (human-in-loop).</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Seed-and-expand pipeline:</strong> (1) Taxonomy + seed set: 800 gold examples curated with native speakers, covering all 24 intents with real phrasing diversity. (2) Generation strategies, mixed: (a) translate-and-adapt: high-quality English/Hindi support examples translated by frontier model, then native-speaker spot-correction of style/register on samples; (b) paraphrase/augmentation of gold seeds (register shift, typos, Romanisation, code-switching with English/Hindi words as users actually type); (c) scenario generation: model writes new examples from intent definitions + persona prompts, grounded in seed style examples (few-shot with gold). (3) Filtering: language-ID + script checks, dedupe (n-gram + embedding), classifier-consistency filter (train interim model, drop examples whose label the ensemble strongly disputes — likely mislabelled), native-speaker audit of random 500 + all low-confidence categories.</p>
+<p><strong>Training:</strong> Fine-tune multilingual encoder/decoder with gold upweighted (600 gold train vs ~21k synthetic is ~1:35 raw; gold repeated ~4x for an effective ~1:8), label smoothing, eval only on held-out gold test set (200 examples, never trained on, never synthetic). Drafting model: SFT on gold replies + audited synthetic replies; agent accept/edit rate as production metric.</p>
+<p><strong>Active learning loop:</strong> Production low-confidence cases routed to native-speaker labelling queue (highest value labels); monthly retrain; synthetic share shrinks as gold grows. Dialect/register coverage tracked per intent.</p>
+<p><strong>Cultural/linguistic QA:</strong> Native speakers review generated reply templates for honorifics, idioms, festival/season references; a style guide distilled from corrections feeds generation prompts.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>800 gold Assamese examples (600 train / 200 test)
+      -&gt; expand: translate-adapt + paraphrase + scenario gen
+      -&gt; filter: LID, dedupe, label-consistency, native audit
+      -&gt; fine-tune (gold upweighted) -&gt; eval on gold test only
+Production low-confidence -&gt; native labelling -&gt; monthly retrain</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Gold data</td><td>800 examples; 600 train / 200 test</td><td>Test SE at 88% accuracy ≈ 2.3 pts — small but honest</td></tr>
+<tr><td>Synthetic volume</td><td>24 intents × 1,200 examples</td><td>28,800 generated; after filtering ~21k kept (73%)</td></tr>
+<tr><td>Generation cost</td><td>28.8k × 600 tok frontier model</td><td>~$90 — trivial; audit is the real cost</td></tr>
+<tr><td>Native audit</td><td>500 samples + corrections, 2 speakers × 20 hrs × $18/hr</td><td>~$720</td></tr>
+<tr><td>Accuracy progression (hypothetical)</td><td>Gold-only 76% → +synthetic 86% → +active learning 3 months 90%</td><td>Synthetic buys +10 pts; gold growth buys the rest</td></tr>
+<tr><td>Draft accept rate</td><td>Agent accepts/edits minor</td><td>81% after synthetic SFT vs 57% zero-shot frontier</td></tr>
+<tr><td>Cost/conversation</td><td>Fine-tuned small model serving</td><td>~$0.002 vs $0.03 frontier API with worse quality</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Filtering value quantified (hypothetical ablation): unfiltered synthetic → 82% accuracy; +consistency/dedupe filtering → 86%; translation-only synthetic (no gold-seeded style) → 83% and register complaints from agents. The gold seed's role is style/distribution anchoring, not volume.</p>
+<p>Romanisation handling: 30% of production input is Roman script; augmentation with transliterated variants lifts Roman-input accuracy 71%→87% in hypothetical eval — a slice invisible in aggregate metrics.</p>
+<h2 id="decision">Decision</h2>
+<p>Gold-seeded, mixed-strategy synthetic generation with aggressive filtering and native-speaker audit, gold-only test set, active-learning loop to replace synthetic with real over time. Quantified: ~$800 total data cost lifts accuracy 76%→86% immediately, with a credible path to 90%+ as production labels accumulate.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Zero-shot frontier model:</strong> no training, 68% hypothetical accuracy, register errors, $0.03/conversation; wins for a pilot to collect real data.</li>
+<li><strong>Hire annotators for 20k gold labels:</strong> best quality, 3–6 months and scarce native speakers; wins long-term — active learning is the bridge.</li>
+<li><strong>Cross-lingual transfer only (train on Hindi/Bengali, hope):</strong> related languages help some; script/vocabulary gaps cap accuracy ~78% hypothetical; wins as augmentation ingredient, not sole strategy.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (600k conversations, more intents): gold set grows via active learning to 10k+, synthetic share falls; add speech (ASR for the language is its own project). 100× / many rare languages: platformise the pipeline — seed curation, generation, filtering, audit tooling per language; native-speaker community partnerships become the constraint and the moat.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Bedrock frontier generation, SageMaker fine-tuning/serving. GCP: Vertex AI, strong multilingual models. Azure: Azure OpenAI generation, Azure ML training. All: data residency as required, annotator tooling with access controls, model registry with dataset lineage (which examples synthetic vs gold).</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0023-preference-tuning-dpo-rlhf-for-tone-and-helpfulness.html'>&larr; Preference Tuning (DPO/RLHF) for Tone and Helpfulness</a><a class='next' href='0025-continuous-learning-from-user-corrections-safely.html'>Continuous Learning From User Corrections — Safely &rarr;</a></nav>
+<p>Translated-English syntax teaching unnatural phrasing; synthetic test set inflating accuracy; label noise from generation (example drifts to another intent); honorific/register errors offending users; Roman-script users ignored; synthetic data overwhelming gold style (ratio and upweighting matter).</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Accuracy plateaus at 86% despite more synthetic.</strong> Distribution mismatch — spend on gold active learning for confused intent pairs, not more generation.</p>
+<p><strong>Q: Two intents chronically confused.</strong> Inspect gold examples; taxonomy may need merge/split; targeted seed collection for those intents.</p>
+<p><strong>Q: Native speakers say drafts sound "translated".</strong> Style-guide feedback into generation, more gold-seeded paraphrase, less direct translation; agent edit distance tracked.</p>
+<p><strong>Q: New dialect region launches.</strong> Collect 200 seed examples from region before trusting model; slice metrics by region.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Register exhibit: generated replies initially used overly formal pronouns for everyday support chats; native auditors flagged this in 31% of sampled drafts. Adding register-tagged seed examples and a style guide cut the flag rate to 6%, and agent edit distance fell correspondingly — a quality dimension invisible to intent accuracy alone.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: gold anchoring, mixed generation strategies, filtering ablation, gold-only eval, active learning, script/register slices. Weak: translate 50k English examples and train. Closing: "Eight hundred gold examples anchor style and truth; synthetic data generated three ways and filtered hard supplies volume; native speakers audit; and the test set stays purely gold so we cannot fool ourselves. That lifts accuracy ten points for under a thousand dollars, while active learning steadily replaces synthetic with real."</p></article><nav class='pager'><a href='0023-preference-tuning-dpo-rlhf-for-tone-and-helpfulness.html'>&larr; Preference Tuning (DPO/RLHF) for Tone and Helpfulness</a><a class='next' href='0025-continuous-learning-from-user-corrections-safely.html'>Continuous Learning From User Corrections — Safely &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -73,73 +73,89 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="fde-bespoke-build-for-one-customer-vs-reusable-platform">FDE: Bespoke Build for One Customer vs Reusable Platform</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>FDE: Bespoke Build for One Customer vs Reusable Platform</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Your largest customer ($1.8M ARR, renewal in 5 months) demands a bespoke workflow: agent integrated with their proprietary claims engine, custom approval chains, and a UI matching their internal design system. Engineering estimates 10 weeks bespoke. The product team wants those 10 weeks for platform features serving 40 other customers. You are the FDE who must recommend. Objective: keep the flagship customer, avoid forking the product into unmaintainable bespoke code, and set a precedent you can defend to the next customer who asks.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>What is genuinely unique vs configuration? <em>Assumed analysis: approval chains = config; claims-engine integration = adapter; custom UI = mostly branding/layout; one scoring rule is truly proprietary.</em></li>
+<li>Renewal risk if refused? <em>Sponsor says workflow is renewal-critical; churn probability rises materially without it.</em></li>
+<li>Reuse potential? <em>Approval chains and adapter pattern likely needed by 8–12 similar customers.</em></li>
+<li>Maintenance burden? <em>Bespoke fork = every platform upgrade needs merge work; estimate +30% support cost.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Decompose the demand into config, adapter, extension and true bespoke; price each in build + maintenance; generalise what repeats, isolate what is unique behind stable interfaces, refuse what forks the core. The decision is portfolio economics, not customer-pleasing.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Bespoke demand decomposed:
+  approval chains -&gt; platform rules engine (reuse 8-12)
+  claims integration -&gt; adapter behind tool interface
+  custom UI -&gt; theming tokens (all enterprise)
+  proprietary scoring -&gt; customer extension module + fee
+Platform-shaped 11 wks, no fork  vs  bespoke 10 wks + fork
+Precedent: extension points yes, core fork no</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="decomposition-exhibit">Decomposition exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Demand element</th><th>Nature</th><th>Bespoke cost</th><th>Platform-shaped cost</th><th>Reuse</th></tr></thead><tbody>
+<tr><td>Approval chains (4 levels, delegation)</td><td>Configuration + rules engine</td><td>2 wks hard-coded</td><td>4 wks rules engine</td><td>8–12 customers</td></tr>
+<tr><td>Claims-engine integration</td><td>Adapter behind tool interface</td><td>3 wks point-to-point</td><td>3 wks adapter + interface</td><td>Pattern reusable</td></tr>
+<tr><td>Custom UI/design system</td><td>Theming + layout config</td><td>3 wks forked UI</td><td>2 wks theming tokens</td><td>All enterprise</td></tr>
+<tr><td>Proprietary scoring rule</td><td>True bespoke logic</td><td>2 wks in core</td><td>2 wks as customer extension module</td><td>None</td></tr>
+<tr><td><strong>Total</strong></td><td></td><td><strong>10 wks + fork</strong></td><td><strong>11 wks, no fork</strong></td><td></td></tr>
+</tbody></table></div>
+<pre><code>Economics (hypothetical):
+  Customer ARR at risk        $1.8M; churn prob. without feature 35%
+                              -&gt; expected loss $630k/yr
+  Bespoke fork maintenance    +30% support/upgrade cost ~$140k/yr,
+                              growing; blocks platform upgrades
+  Platform-shaped build       +1 week now; rules engine/theming
+                              accelerate next 8 customers by ~2 wks each
+                              = 16 engineer-weeks returned
+  Extension module            customer-owned logic, versioned API,
+                              customer pays professional-services fee</code></pre>
+<p>Recommendation structure: build approval rules engine + theming as platform (product team owns), claims adapter as reusable pattern (FDE + platform), proprietary scoring as a customer extension behind a versioned interface with a services fee and explicit maintenance terms. Timeline: 11 weeks vs 10 bespoke — sponsor gets renewal-critical workflow with a 1-week delta explained as upgrade safety. Contract language: extension API stability commitment, customer-specific logic owned/maintained under services agreement, platform features remain vendor roadmap.</p>
+<p>Precedent set: "We build your workflow on platform extension points; we do not fork the core." That sentence must be true for the next customer too, which is why the decomposition matters more than this one deal.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Full bespoke fork.</strong> Wins if customer is effectively the market (single-customer company) or contract pays fork maintenance explicitly at high margin. Loses here: 40 other customers, upgrade blockage, precedent that every large customer gets a fork.</li>
+<li><strong>Refuse, roadmap only.</strong> Wins if demand is idiosyncratic with no reuse and churn risk is bluff. Loses here: $630k expected loss, and decomposition shows most of the demand is platform-shaped anyway.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>Extension points (rules engine, adapters, theming, customer modules) scale to dozens of enterprise customers; forks scale to exactly one each and compound. Portfolio metric to watch: % of customer-specific code behind versioned interfaces vs in core — target &gt;95%.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Extension hosting</td><td>Lambda/ECS per-tenant</td><td>Cloud Run per-tenant</td><td>Container Apps per-tenant</td></tr>
+<tr><td>Rules engine</td><td>Step Functions/custom service</td><td>Workflows/custom</td><td>Durable Functions/custom</td></tr>
+<tr><td>Theming/config</td><td>AppConfig + S3 assets</td><td>Remote Config + CDN</td><td>App Configuration + CDN</td></tr>
+<tr><td>Adapter integration</td><td>PrivateLink</td><td>VPC-SC/interconnect</td><td>Private Link</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Deployment topology follows the same principle: shared core, isolated customer extensions.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Bespoke logic creeping into core "temporarily"; temporary forks are permanent.</li>
+<li>Pricing build cost but not maintenance/upgrade blockage.</li>
+<li>Extension API without versioning; customer module breaks every release.</li>
+<li>Sponsor sold a fork by sales before engineering decomposition.</li>
+<li>Platform generalisation gold-plating: rules engine for imaginary customers while flagship waits.</li>
+<li>No services fee for true bespoke; free bespoke invites unlimited bespoke.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Customer insists on forked UI exactly?</strong> Theming tokens + layout config demo; show upgrade-risk evidence from forked customers; escalate commercially with maintenance pricing for a fork.</p>
+<p><strong>Product team resists rules engine scope?</strong> Show reuse list (8–12 customers) and 16 engineer-weeks returned; FDE co-builds first version.</p>
+<p><strong>Extension module causes production incident?</strong> Isolation, timeouts, kill-switch per extension; core SLO protected; customer logic debugged jointly under services terms.</p>
+<p><strong>Next customer demands same treatment?</strong> Same decomposition, same extension points — precedent works in your favour now.</p>
+<p><strong>Renewal still at risk after delivery?</strong> Adoption/value metrics from workflow usage; executive review with measured cycle-time improvement.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Demand decomposed config/adapter/extension/bespoke — 25 pts</li>
+<li>Portfolio economics incl. maintenance and churn expectation — 25 pts</li>
+<li>Platform-shaped build with customer extension isolation — 20 pts</li>
+<li>Precedent and contract terms explicit — 15 pts</li>
+<li>Stakeholder alignment (sponsor, product, sales) — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0048-fde-adoption-handover-and-runbook-design-after-launch.html'>&larr; FDE: Adoption, Handover and Runbook Design After Launch</a><a class='next' href='0050-fde-multi-customer-prioritisation-and-the-product-feedback-loop.html'>FDE: Multi-Customer Prioritisation and the Product Feedback Loop &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Decomposition changes the answer: of the ten-week bespoke demand, approval chains are a rules engine eight to twelve customers need, the UI is theming, the claims integration is an adapter pattern, and only the scoring rule is truly proprietary. Platform-shaped build is eleven weeks — one week more — with no fork, sixteen engineer-weeks returned across the next customers, and the proprietary rule isolated as a paid customer extension behind a versioned API. Against $630k of expected churn loss, that keeps the flagship and sets a precedent we can defend: workflows on extension points, never a forked core."</p></article><nav class='pager'><a href='0048-fde-adoption-handover-and-runbook-design-after-launch.html'>&larr; FDE: Adoption, Handover and Runbook Design After Launch</a><a class='next' href='0050-fde-multi-customer-prioritisation-and-the-product-feedback-loop.html'>FDE: Multi-Customer Prioritisation and the Product Feedback Loop &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#decomposition-exhibit'>Decomposition exhibit</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

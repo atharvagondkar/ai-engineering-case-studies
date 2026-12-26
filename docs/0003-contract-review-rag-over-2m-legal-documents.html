@@ -73,73 +73,67 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="contract-review-rag-over-2m-legal-documents">Contract Review RAG Over 2M Legal Documents</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Contract Review RAG Over 2M Legal Documents</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A law firm / in-house legal team holds 2M contracts (avg 18 pages) and needs: clause extraction (termination, liability cap, auto-renewal, governing law), cross-contract Q&amp;A ("which vendor contracts renew in Q3 with uncapped liability?"), and redline risk flags. Constraints: attorney-client privilege, matter-level access walls, every answer citable to page and clause, accuracy bar far above general RAG — a missed termination clause has seven-figure consequences. Latency tolerance is higher: 30s for Q&amp;A, batch overnight for portfolio scans.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Born-digital or scanned? Hypothetical: 70% DOCX/PDF text, 30% scanned needing OCR with layout.</li>
+<li>Is extraction a fixed schema or open Q&amp;A? Both: fixed 40-field schema for portfolio analytics, open Q&amp;A per matter.</li>
+<li>Who validates? Associates review flags; system must show evidence spans, not just answers.</li>
+<li>Retention/privilege: documents never leave the firm's cloud tenant; no vendor training.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Ingestion:</strong> OCR with layout analysis (tables, signatures, exhibits preserved), document structure parsing into clauses with numbering hierarchy (Section 8.2(b) stays addressable). Each clause becomes a chunk (200–800 tokens) with metadata: contract ID, parties, dates, matter, clause type (classifier), page, character offsets. Defined terms resolved: "the Company" → party name, stored alongside clause text so retrieval matches real names.</p>
+<p><strong>Two retrieval modes:</strong> (1) Schema extraction runs once per contract at ingest: per-field retrieval (hybrid BM25+vector, clause-type filter) + extraction model returning value + verbatim evidence span + confidence; low-confidence fields queue for human review. Results land in a structured store (Postgres) so portfolio questions become SQL, not RAG. (2) Open Q&amp;A: query decomposition, hybrid retrieval with matter ACL filter, rerank, answer with clause-level citations; if the question is aggregate ("how many…"), route to SQL over extracted fields and cite sample contracts.</p>
+<p><strong>Verification:</strong> Extracted values must be substrings/normalisations of the evidence span (dates, amounts, durations parsed deterministically). A second model checks entailment; disagreements go to humans. Amendments linked to master agreements; effective clause = latest amendment wins, with chain shown.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Contracts -&gt; OCR/layout -&gt; clause chunks + metadata
+                              |
+              +---------------+---------------+
+              v                               v
+   [Schema extraction]              [Hybrid clause index]
+   value+evidence span              matter ACL filter
+              |                               |
+              v                               v
+   Postgres fields -&gt; SQL answers   Q&amp;A + clause citations
+              |
+   verifier: value in span? --no--&gt; human review</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Corpus</td><td>2M contracts × 18 pp × ~450 tok/page</td><td>~16.2B tokens; ~36M clause chunks</td></tr>
+<tr><td>OCR cost</td><td>600k scanned × 18 pp × $0.0015/page</td><td>~$16k one-off</td></tr>
+<tr><td>Embedding</td><td>36M chunks × 400 tok = 14.4B tok at $0.02/1M</td><td>~$288; storage 36M×1,024B int8 ≈ 37GB</td></tr>
+<tr><td>Schema extraction</td><td>2M × 40 fields, batched 8 fields/call ≈ 10M calls × $0.01</td><td>~$100k one-off; new contracts ~2k/day ≈ $100/day</td></tr>
+<tr><td>Human baseline</td><td>Associate review 45 min/contract × $150/hr</td><td>$112/contract → $225M for portfolio (never done)</td></tr>
+<tr><td>AI + review</td><td>$0.05 extraction + 10% flagged × 6 min review ($15)</td><td>~$1.55/contract average</td></tr>
+<tr><td>Q&amp;A cost/latency</td><td>8k context tokens, frontier model</td><td>~$0.04/query, 6–12s acceptable</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Accuracy targets (hypothetical eval on 500 attorney-labelled contracts): field extraction F1 ≥0.95 for dates/parties, ≥0.90 for liability caps; evidence-span correctness ≥98%; portfolio SQL answers audited by sampling 30 contracts per query class. Recall matters more than precision for risk flags: flag at confidence ≥0.5, let associates dismiss — a false flag costs 2 minutes, a missed uncapped-liability clause costs the deal.</p>
+<h2 id="decision">Decision</h2>
+<p>Extract-to-structured-store at ingest + RAG for open questions, evidence spans everywhere, humans on low-confidence fields. This converts the hardest questions (aggregates over 2M contracts) from impossible RAG into auditable SQL, at ~$1.55/contract vs $112 manual.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Pure RAG over chunks, no schema extraction:</strong> cheaper to build, fine for single-contract Q&amp;A; fails every portfolio question and cannot guarantee completeness ("all contracts that…"). Wins for a small matter room (&lt;5k contracts).</li>
+<li><strong>Fine-tune a legal extraction model:</strong> lower per-call cost at steady state and data stays in-tenant; needs 10–50k labelled clauses and retraining per schema change. Wins after year one when volume is predictable; start with prompted frontier model to generate labels.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (20M contracts): extraction becomes a streaming pipeline with spot GPU batch inference for a fine-tuned 8B extractor (cost/contract →$0.01), index sharded by matter/client. 100× is a platform for many firms: strict per-tenant isolation, privilege walls as cryptographic boundaries, and schema versioning becomes the hard problem, not retrieval.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Textract OCR, Bedrock in-VPC, OpenSearch + Aurora Postgres, S3 with Object Lock for originals. GCP: Document AI, Vertex AI, AlloyDB, VPC Service Controls. Azure: Document Intelligence, Azure OpenAI, AI Search, Purview for matter walls — often the default in legal due to Microsoft 365 estates. All: customer-managed KMS keys, no-egress VPC, audit log per document access.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0002-support-copilot-deflect-tickets-without-angering-customers.html'>&larr; Support Copilot: Deflect Tickets Without Angering Customers</a><a class='next' href='0004-real-time-news-rag-with-60-second-freshness.html'>Real-Time News RAG With 60-Second Freshness &rarr;</a></nav>
+<p>Chunking that severs a clause from its defined terms or exceptions ("except as set out in Schedule 4"); treating amendments as independent contracts; OCR silently mangling numbers ($1,000,000 vs $100,000); aggregate questions answered by RAG sampling; confidence scores uncalibrated so review queues flood or starve; privilege leak via cross-matter retrieval.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Contract incorporates terms by reference to a website.</strong> Flag as unresolvable reference, fetch-and-archive if permitted, never assume content.</p>
+<p><strong>Q: Two clauses conflict within one contract.</strong> Surface both with hierarchy analysis (specific over general, later amendment wins) and route to attorney; do not pick silently.</p>
+<p><strong>Q: Extraction confidence is high but wrong on amounts.</strong> Deterministic numeric parsing from evidence span + cross-check against spelled-out amounts ("one million dollars ($1,000,000)").</p>
+<p><strong>Q: Client demands deletion of a matter.</strong> Crypto-shredding per-matter keys plus index purge verified by canary queries.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Worked extraction check: for a sample MSA, the system returns liability cap '12 months fees', evidence span from Section 11.2, confidence 0.93, plus amendment A3 raising the cap for data-breach claims. The associate sees original and amended values side by side; accepting takes one click, correcting feeds the labelled set. That interaction design is why review averages six minutes on flagged contracts instead of forty-five.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: clause-aware chunking, schema extraction to SQL, evidence spans, amendment handling, recall-biased flagging. Weak: generic chunk-and-embed RAG for aggregate questions. Closing: "Parse contracts into addressable clauses, extract a 40-field schema once with verbatim evidence, answer portfolio questions in SQL and open questions with clause-cited RAG, humans only on low confidence. That's about $1.55 per contract against $112 manual, with every number traceable to a page an attorney can check."</p></article><nav class='pager'><a href='0002-support-copilot-deflect-tickets-without-angering-customers.html'>&larr; Support Copilot: Deflect Tickets Without Angering Customers</a><a class='next' href='0004-real-time-news-rag-with-60-second-freshness.html'>Real-Time News RAG With 60-Second Freshness &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

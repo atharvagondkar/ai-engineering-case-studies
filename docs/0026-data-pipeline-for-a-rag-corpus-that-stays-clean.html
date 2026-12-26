@@ -73,73 +73,90 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="data-pipeline-for-a-rag-corpus-that-stays-clean">Data Pipeline for a RAG Corpus That Stays Clean</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Data Pipeline for a RAG Corpus That Stays Clean</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A 9,000-employee insurer runs internal RAG over <strong>4.2M documents</strong> from 38 sources (SharePoint, Confluence, policy PDFs, claims SOPs, email archives). Answers cite superseded policy versions, deleted documents still surface, and recall fell after a bulk migration. Objectives: p95 freshness lag &lt;15 minutes for tier-1 policy sources, &lt;4 hours elsewhere; deleted or ACL-revoked content unretrievable within 60 minutes; recall@10 on a 2,000-query golden set back to ≥0.87 from 0.79; every chunk traceable to a document version and hash. Constraints: 2 engineers, 10 weeks, vector store stays, sources stay authoritative.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Which sources cause <em>wrong</em> answers? <em>The 6 policy/SOP sources — tier-1; the other 32 are tier-2.</em></li>
+<li>ACL granularity? <em>Per-space plus ~140k individually restricted documents, so ACL travels with each chunk.</em></li>
+<li>Deletion SLA from Legal? <em>60 minutes, with audit proof of purge from index, cache, and backups-on-restore.</em></li>
+<li>Change events or polling? <em>11 sources support webhooks/CDC; 27 are poll-only, some capped at 5 req/s.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Classify sources by freshness tier and ACL granularity first; make raw storage immutable so any index state is reproducible; gate quality <em>before</em> embedding; treat deletes/revocations as first-class events with their own SLA; ship index changes behind an alias swap gated on golden-set recall.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>38 sources -&gt; webhook/CDC or poll -&gt; immutable landing
+      (SHA-256 manifest) -&gt; parse -&gt; dedupe/version
+      -&gt; quality+ACL gates --fail--&gt; quarantine (owner)
+      -&gt; chunk/embed -&gt; blue/green index -&gt; alias swap
+Deletes/revocations -&gt; tombstone stream -&gt; verifier (0 hits)
+Nightly manifest diff -&gt; drift alert</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="architecture-exhibit">Architecture exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Stage</th><th>Design</th><th>Key parameter</th></tr></thead><tbody>
+<tr><td>Connectors</td><td>Webhook/CDC where available; polling with rate limiter, <code>updated_at</code> watermark + 10-min overlap</td><td>5-min poll tier-1, 60-min tier-2</td></tr>
+<tr><td>Landing zone</td><td>Immutable object storage, content-addressed by SHA-256; manifest records source, version, ACL snapshot</td><td>Unchanged hash = no-op</td></tr>
+<tr><td>Parse</td><td>Layout-aware; tables as Markdown with repeated header; OCR only if text yield &lt;50 chars/page</td><td>Parse-confidence per page</td></tr>
+<tr><td>Dedupe/version</td><td>Exact hash, then MinHash near-dup (Jaccard ≥0.9); newest version wins, older tombstoned</td><td>12% of corpus is duplicate</td></tr>
+<tr><td>Quality gates</td><td>Quarantine if parse confidence &lt;0.85, language mismatch, ACL missing (fail closed), zero chunks</td><td>Owner per source</td></tr>
+<tr><td>Chunk/embed</td><td>Structure-aware, 512 tokens, 64 overlap, heading path prepended; embedding version pinned per chunk</td><td>~18 chunks/doc</td></tr>
+<tr><td>Index</td><td>Blue/green behind alias; ACL group IDs in metadata filter; tombstone stream applied continuously</td><td>Swap only after eval gate</td></tr>
+<tr><td>Reconciliation</td><td>Nightly manifest diff: source IDs vs indexed IDs; drift &gt;0.1% pages owner</td><td>Catches silent connector death</td></tr>
+</tbody></table></div>
+<h3 id="sizing-and-cost">Sizing and cost</h3>
+<pre><code>Chunks            4.2M docs x 18 chunks        = 75.6M; after dedupe ~66.5M
+Vector storage    66.5M x 1024 dims x 2B fp16 = 136 GB; x1.4 HNSW = ~190 GB
+                  int8 quantised               = ~68 GB vectors (~95 GB with graph)
+Daily churn 1.8%  75,600 docs = 1.36M chunks re-embedded
+Embedding cost    1.36M x 350 tok = 476M tok/day at $0.02/1M = ~$10/day
+Parse cost        75,600 x 6 pages = 454k pages/day at $0.0015 = ~$680/day</code></pre>
+<p>Parsing, not embedding, is the bill. The hash no-op check (skip parse when SHA-256 unchanged) cuts parse spend to ~$240/day, since only ~35% of "changed" documents change bytes. Int8 vectors are acceptable if golden-set recall@10 drops &lt;0.3 points, and avoid a second index node.</p>
+<h3 id="freshness-and-deletion">Freshness and deletion</h3>
+<p>Tier-1 budget of 15 minutes splits as event delivery 2, parse+embed 6, index commit 3, buffer 4. Poll-only tier-1 sources poll every 5 minutes; duplicate delivery is harmless because hashing makes processing idempotent. Deletes ride a separate high-priority tombstone stream, applied within 5 minutes; a verifier samples 500 tombstoned IDs hourly and asserts zero retrieval hits. ACL revocation is a metadata-update event on the same stream, never a re-crawl.</p>
+<p><strong>Recommendation:</strong> tier-1 sources first (6 sources, ~40% of query volume, nearly all wrong-answer complaints) in weeks 1–4, remaining 32 by week 10. Cutover gate per source: recall@10 ≥0.87, stale-citation rate &lt;1% on a 400-answer audit, tombstone verifier green 7 straight days.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Managed enterprise search/RAG connector layer.</strong> Wins under ~500k documents with standard SaaS sources and space-level ACLs. Loses here on 140k per-document ACLs, 60-minute purge proof, and per-chunk lineage — all need control of the indexing path.</li>
+<li><strong>Nightly batch rebuild</strong> (re-parse/re-embed everything, alias swap at 06:00). Wins when freshness tolerance exceeds 24 hours and the corpus is static; simple and self-healing. Loses here: superseded policies answer for up to a day, and full re-parse is 25.2M pages ≈ $38k/night at the rate above.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x (42M docs, ~665M chunks): shard by source family/tenant, hot index for tier-1 and cold index for archives queried only on low-confidence hot results, parsing on spot capacity, int8 storage ~680 GB so binary quantisation with rescoring enters. At 100x, connector rate limits and ACL evaluation bind first — precompute per-user group closures, negotiate bulk-export APIs. The manifest/reconciliation core does not change; that is why it is built first.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Landing/manifest</td><td>S3 Object Lock + DynamoDB</td><td>Cloud Storage + Firestore</td><td>Immutable Blob + Cosmos DB</td></tr>
+<tr><td>Change capture</td><td>EventBridge + SQS FIFO</td><td>Pub/Sub + Dataflow</td><td>Event Grid + Service Bus</td></tr>
+<tr><td>Parse workers</td><td>ECS Fargate/Batch Spot</td><td>Cloud Run jobs</td><td>Container Apps jobs</td></tr>
+<tr><td>Index</td><td>OpenSearch k-NN int8</td><td>Vertex AI Vector Search</td><td>Azure AI Search</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Choose by document/identity gravity; keep chunk schema and manifest cloud-neutral so the index stays replaceable.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Chunking before deduping: near-duplicates crowd top-10; recall looks fine, answer diversity collapses.</li>
+<li>Embedding-model upgrade in place: old/new vectors are incomparable; dual-index, alias-swap, budget 2x storage.</li>
+<li>ACL checked only in the prompt: unauthorised text in context is already leaked; filter inside the index query.</li>
+<li>Trusting <code>updated_at</code>: clock skew and migrations rewrite it; content hash is truth, timestamp is a hint.</li>
+<li>Silent connector death: expired OAuth looks like "no changes"; nightly manifest diff exists to catch it.</li>
+<li>OCR-ing everything: ~6x parse cost on pages that already have a text layer.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Recall drops 4 points after re-index — debug?</strong> Slice golden results by source and chunk age; check dedupe collapsing distinct versions (threshold too low), heading-path changes, querying before HNSW build finished. Manifest lets me replay the prior corpus into a shadow index and bisect by stage.</p>
+<p><strong>Prove a deleted document is gone?</strong> Tombstone → index delete → verifier asserts zero hits → audit entry with hash and timestamps. Restores re-apply the tombstone log before the alias goes live.</p>
+<p><strong>Poisoned document tells the assistant to ignore policy?</strong> Allow-list/sign tier-1 sources, quarantine instruction-like content, treat document text as data in the prompt, require ≥2 independent sources for high-stakes answers.</p>
+<p><strong>Embedding vendor raises prices 5x?</strong> Re-embedding 66.5M chunks is 23B tokens ≈ $2,300 at $0.10/1M — trivial. Real cost is dual-index storage and re-validation; hence version pinning.</p>
+<p><strong>Where do humans sit?</strong> Quarantine queue plus weekly stale-citation audit, ~3 hrs/week, owned by source owners.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Freshness/deletion SLAs per tier with a verifier — 25 pts</li>
+<li>Maths identifying parse, not embedding, as cost driver — 20 pts</li>
+<li>Per-chunk ACL/lineage, fail-closed — 20 pts</li>
+<li>Dedupe/versioning, blue-green discipline — 15 pts</li>
+<li>Alternates with win conditions; pipeline-specific traps — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0025-continuous-learning-from-user-corrections-safely.html'>&larr; Continuous Learning From User Corrections — Safely</a><a class='next' href='0027-cut-llm-inference-cost-70-without-quality-loss.html'>Cut LLM Inference Cost 70% Without Quality Loss &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"We rebuild ingestion on three commitments: immutable raw storage with content hashes so nothing is parsed twice, quality and ACL gates before embedding so bad content never reaches the index, and tombstones as a first-class stream so deletes land in minutes with proof. Tier-1 policy sources go first because they cause the wrong answers. Parsing is the bill — $680 a day before hash-skipping, $240 after. Cutover is source-by-source behind a 0.87 recall gate and under-1% stale citations. A small standard corpus should buy the connector layer; at 4.2M documents with per-document ACLs, owning the pipeline is the cheaper risk."</p></article><nav class='pager'><a href='0025-continuous-learning-from-user-corrections-safely.html'>&larr; Continuous Learning From User Corrections — Safely</a><a class='next' href='0027-cut-llm-inference-cost-70-without-quality-loss.html'>Cut LLM Inference Cost 70% Without Quality Loss &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#architecture-exhibit'>Architecture exhibit</a><a class='toc-3' href='#sizing-and-cost'>Sizing and cost</a><a class='toc-3' href='#freshness-and-deletion'>Freshness and deletion</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

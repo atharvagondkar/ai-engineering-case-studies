@@ -5,81 +5,90 @@ order: 8
 ---
 # Travel Agent That Books Flights and Hotels End-to-End
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Build an agent that takes "Delhi to Singapore next Friday, morning flight, hotel near Marina Bay under ₹12k/night, back Sunday" and completes booking: search, compare, hold, pay, ticket, calendar invite, and handle changes. Constraints: real money (avg basket ₹45k), prices/fares expire in minutes, payment via tokenised card with user confirmation, airline/hotel APIs are flaky and rate-limited, refunds/changes follow fare rules the agent must not misstate.
 
-You are the AI engineering lead facing this situation: **Travel Agent That Books Flights and Hotels End-to-End**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Consumer or corporate? Consumer with saved traveller profiles and payment token; corporate policy adds approval flows.
+- Autonomy limit? Agent may search/hold freely; payment requires explicit confirmation showing total price. No silent purchase.
+- Inventory source? Aggregator APIs (flight GDS/NDC, hotel wholesalers) — no scraping airline sites.
+- Failure tolerance? Partial booking (flight yes, hotel no) must be recoverable, never double-charged.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**State machine, not free-form chat:** Slots (route, dates, travellers, budget, preferences) extracted into a typed trip object; missing/ambiguous slots clarified. Planner decomposes into search tasks; deterministic services execute them; the LLM ranks/explains options and converses, but booking steps are code with idempotency keys.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Search:** Parallel flight + hotel search with caching (fare cache TTL 5 min, clearly labelled "price checked at HH:MM"). Ranking: total trip cost (fare + baggage + seat + hotel taxes/fees), duration, stops, arrival time vs preference, cancellation terms — scored transparently, top 3 presented with trade-offs ("₹3,200 cheaper but lands 01:40").
 
-## Model solution outline
+**Booking saga:** Hold fare (where supported) → re-price check (if fare moved >2%, re-confirm) → payment authorisation → ticket issue → hotel reservation → confirmations + calendar + wallet passes. Each step idempotent and compensatable: if hotel fails after flight ticketed, offer alternatives or refund per fare rules; saga log persisted so a crashed session resumes, never rebooks.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Post-booking:** Price-drop and schedule-change monitoring, disruption rebooking proposals (human confirms), expense receipts, change/cancel flows that quote exact penalties from fare rules API before acting.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+**Trust layer:** Every price shown is the payable total; agent never invents baggage/refund rules — fields come from API payloads, missing fields shown as "not specified by airline".
 
-## Alternate solutions
+## Diagram
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+```text
+Trip request -> typed slots -> clarify missing
+      -> parallel flight+hotel search -> total-cost ranking
+      -> user confirms payable total
+      -> saga: hold -> re-price -> pay -> ticket -> hotel
+                | fail at any step
+                v
+         compensate / alternative / refund per fare rules
+      -> calendar + disruption monitoring
+```
 
-## Scaling
+## Exhibits and calculations
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Search cost | Flight API $0.01–0.05/search × ~6 searches/trip + hotel similar | ~$0.30/trip in API fees |
+| LLM cost | ~15 turns × 4k tok avg, mid model, prompt-cached | ~$0.09/trip |
+| Conversion | Hypothetical: 100k trip requests/mo, 18% book | 18k bookings × ₹45k = ₹81cr GMV/mo |
+| Unit economics | Commission 4% avg = ₹1,800/booking vs cost ~₹35 | Healthy if support contacts <0.3/booking |
+| Fare expiry risk | Median search→pay 9 min; fare change rate ~7% | Re-price gate prevents most payment failures |
+| Latency | Parallel search p95 4s; booking saga 20–60s with progress UI | Streaming status, never a silent spinner |
 
-## Deployment — AWS / Google Cloud / Azure
+Eval: 500 scripted trip scenarios against sandbox APIs (slot extraction accuracy, ranking sanity, saga recovery under injected failures — kill payment step, expire fare mid-flow, hotel sold out after flight). Live guardrails: double-charge rate = 0 tolerance, booking success ≥98% after payment authorisation, support contact rate, refund-quote accuracy audited weekly.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Typed trip state + deterministic booking saga + LLM for conversation/ranking, payment only after explicit total-price confirmation. Quantified: ~₹35 cost per booked trip against ~₹1,800 commission, with the re-price gate and idempotent saga removing the two catastrophic failure modes (wrong price, double charge).
+
+## Alternates
+
+- **Chatbot that deep-links to checkout:** safe and fast to ship, conversion leaks at handoff, no disruption handling. Wins for an MVP or affiliate model.
+- **Fully autonomous booking incl. payment:** removes confirmation friction, but one wrong-date ticket (₹45k, non-refundable) destroys trust and creates chargebacks. Wins only for repeat identical trips with pre-authorised budgets (corporate shuttle routes).
+- **Human travel desk + AI search:** best for complex multi-city/group; unit cost ₹800+/trip caps scale.
+
+## Scaling 10× / 100×
+
+10× bookings: direct NDC/airline connections to cut aggregator fees, fare-cache infrastructure, multi-currency, supplier failover when an API degrades. 100×: this is a travel platform — negotiated inventory, loyalty integration, disruption operations centre, fraud/chargeback systems; LLM cost becomes rounding error next to payments risk.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Step Functions for the booking saga, DynamoDB trip state, Lambda search fan-out, Bedrock, PCI scope avoided via payment provider tokenisation. GCP: Workflows, Firestore, Cloud Run, Vertex AI. Azure: Durable Functions, Cosmos DB, Azure OpenAI. All: secrets per supplier in KMS, webhook receivers for schedule changes, region pinning for payment data.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Quoting base fare without taxes/baggage; timezone/date errors on red-eyes ("Friday 00:30" is Thursday night); name mismatch with passport (middle names, transliteration); assuming refundability; retrying a payment without idempotency; hotel "near" judged by straight-line distance across a river; agent promising compensation it cannot grant.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Fare jumps ₹6,000 at payment.** Stop, show old vs new with alternatives, require fresh confirmation; never absorb silently or proceed.
+**Q: Flight cancelled day of travel.** Monitor webhook → propose rebookings ranked by arrival time, one-tap confirm, hotel date-shift handled in same flow.
+**Q: User's card is declined after fare hold.** Hold timer shown, alternate payment prompted, saga resumes without re-search while hold valid.
+**Q: Traveller name typo discovered post-ticketing.** Agent checks airline name-correction policy via API/rules, quotes fee, executes only with confirmation.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Ranking exhibit: three Singapore options are shown as total trip cost, not fare alone — ₹38,400 landing 08:10 with 20kg baggage, ₹35,900 landing 01:40 without baggage, and ₹41,200 refundable landing 11:30. The agent states why the middle option is cheapest and what it sacrifices, so the traveller chooses with eyes open rather than discovering baggage fees at checkout.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: saga/idempotency, re-price gate, total-price transparency, failure injection eval, confirmation before money moves. Weak: LLM calling booking APIs free-form. Closing: "The model converses and ranks; code books. A typed trip object, parallel search with honest total prices, a re-price check before payment, and an idempotent saga that can resume or compensate at any step. That keeps cost near ₹35 per booking while making double charges and wrong-price tickets structurally impossible, not just unlikely."

@@ -73,73 +73,63 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="llm-as-judge-eval-platform-you-can-trust">LLM-as-Judge Eval Platform You Can Trust</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>LLM-as-Judge Eval Platform You Can Trust</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Ten product teams ship LLM features; each grades quality differently, mostly by vibes and spot checks. Build an eval platform with LLM-as-judge scoring that teams trust for release gates. Hypothetical: 60 eval suites, 400k judged items/month, judges must correlate with human experts (target Cohen's κ ≥0.7 on binary pass/fail), cost per judgement &lt; $0.02, results reproducible and auditable.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>What is judged? RAG answers, agent trajectories, summaries, tone/safety — rubric per use case, not one universal score.</li>
+<li>Human labels available? Each suite needs 200–500 expert-labelled items for calibration; platform helps collect them.</li>
+<li>Release gating or monitoring? Both: CI gates on suites, sampled production judging for drift.</li>
+<li>Judge model choice: frontier model for calibration, smaller distilled judges for volume where validated.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Rubric-first design:</strong> Each suite defines criteria with anchored scales (e.g., groundedness 1–5 with examples per level), pass thresholds, and reference answers where applicable. Judge prompts are versioned artefacts, reviewed like code; changes require recalibration against the human-labelled set before deployment.</p>
+<p><strong>Bias controls:</strong> Position bias (pairwise comparisons run both orders, inconsistent = tie/flag), verbosity bias (rubric explicitly penalises padding; length-normalised checks), self-preference (judge model family differs from generator where feasible, or bias measured on calibration set), formatting bias (strip markdown styling variants in A/B). Pointwise rubric scoring preferred over pairwise for gating (stable thresholds); pairwise for model selection.</p>
+<p><strong>Calibration pipeline:</strong> Human labels → judge agreement report (κ, confusion matrix, per-criterion error analysis) → rubric/prompt iteration until κ≥0.7 → judge frozen for the suite version. Ongoing: 2% of production judgements human-audited; agreement drift alerts; judge model upgrades treated as new judge requiring recalibration (silent provider model updates pinned by version where possible).</p>
+<p><strong>Platform mechanics:</strong> Dataset registry (versioned, deduplicated, PII-scrubbed), eval runner (parallel judging, caching by item+judge version, cost tracking), results store with item-level drill-down, CI integration (gate fails if score drops &gt;1.5 pts or safety criterion regresses), production sampling pipeline with drift dashboards.</p>
+<p><strong>Ensemble option for high stakes:</strong> 3 judges (different models/prompts) with majority vote on safety-critical suites; disagreement routes to human.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Suite rubric (anchored) -&gt; calibration set (human labels)
+      -&gt; judge agreement kappa &gt;= 0.7? --no--&gt; fix rubric
+      -&gt; frozen judge -&gt; CI eval runner -&gt; gate
+Production sample 2% -&gt; human audit -&gt; drift alert
+Bias controls: order swap, length check, judge != generator</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Judging volume</td><td>400k items/mo × 1.3 criteria avg</td><td>520k judgements</td></tr>
+<tr><td>Cost/judgement</td><td>2.5k tok in / 300 out, mid model</td><td>~$0.006; ensemble suites ~$0.018</td></tr>
+<tr><td>Monthly cost</td><td>520k × $0.007 blended + human audit 2% × 8k × $1.50</td><td>~$3.6k model + $12k human audit</td></tr>
+<tr><td>Human-only alternative</td><td>400k × 3 min × $30/hr</td><td>$600k/mo — judging is 40× cheaper even with audit</td></tr>
+<tr><td>Calibration set</td><td>300 items × 2 human raters × 3 min</td><td>~30 expert-hours per suite, one-off</td></tr>
+<tr><td>Statistical power</td><td>Suite n=500, score SD 18 pts</td><td>SE ≈ 0.8 pt; detect ≥2 pt regressions reliably</td></tr>
+<tr><td>Agreement target</td><td>κ≥0.7 binary; Spearman ≥0.8 ordinal</td><td>Below this, judge is advisory only, no gating</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Worked calibration example (hypothetical): judge v1 κ=0.52; error analysis shows verbosity bias (long wrong answers scored high) and rubric ambiguity on "partially grounded". Fix: anchored examples + explicit penalty + claim-level checking instruction → κ=0.74. The lesson the platform encodes: judge quality comes from rubric + calibration loop, not model size alone; a frontier judge with a vague rubric underperforms a mid judge with anchors.</p>
+<p>Latency: CI suite 500 items judged in parallel &lt;4 min; production sampling near-real-time with 15-min aggregation.</p>
+<h2 id="decision">Decision</h2>
+<p>Rubric-anchored, calibration-gated LLM judges with bias controls, human audit sampling, and CI release gates. Quantified: ~$16k/mo all-in vs $600k human-only at hypothetical volume, with κ≥0.7 as the licence to gate releases — below that, scores are dashboards, not gates.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Human eval only:</strong> gold standard, slow/expensive, inconsistent across raters without rubric discipline anyway; wins for small high-stakes suites.</li>
+<li><strong>Reference-based metrics (exact match, ROUGE, embedding similarity):</strong> cheap and objective, blind to correctness nuances; wins for extraction/classification tasks with deterministic answers — use them there instead of judges.</li>
+<li><strong>User feedback as eval (thumbs, retention):</strong> real but sparse, biased, lagging; wins as production guardrail complement, not pre-release gate.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (4M items/mo): distilled judge models fine-tuned on calibrated judgements (cost/judgement →$0.001), active learning to select human-audit items where judges disagree. 100×: eval becomes continuous production assurance — every response judged by cheap models, frontier judges on samples, regulators/auditors consuming eval evidence; judge gaming (models optimising rubric quirks) becomes a first-order risk requiring held-out rotating rubrics.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Bedrock judge models, Step Functions eval runners, S3 dataset registry, QuickSight dashboards. GCP: Vertex AI, Cloud Run jobs, BigQuery results. Azure: Azure OpenAI, Container Apps jobs, Fabric analytics. All: dataset access controls (eval data contains production PII), judge prompts/data residency per policy, immutable results log for audit.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0014-browser-agent-for-legacy-web-workflows.html'>&larr; Browser Agent for Legacy Web Workflows</a><a class='next' href='0016-trajectory-evals-for-agents-that-take-50-steps.html'>Trajectory Evals for Agents That Take 50 Steps &rarr;</a></nav>
+<p>Gating releases on an uncalibrated judge; rubric that rewards length/confidence; judge and generator same model family inflating scores; eval set leakage into training data; averaging criteria so safety failures hide inside a good mean; provider silently updating judge model and shifting scores.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Teams dispute a failing gate.</strong> Item-level drill-down with judge rationale + human audit appeal path; if audit overturns &gt;10%, judge recalibration triggered.</p>
+<p><strong>Q: Judge scores drift up while users complain.</strong> Production audit agreement + user-feedback correlation monitored; divergence freezes gating until recalibrated.</p>
+<p><strong>Q: New use case has no human labels.</strong> Platform bootstraps: expert labels 200 items via labelling UI before judge is trusted; interim metrics are reference-based only.</p>
+<p><strong>Q: Generator team optimises to the rubric.</strong> Rotating held-out items, periodic rubric refresh, human spot audits weighted to top-scoring outputs.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: calibration κ gates, bias controls, anchored rubrics, human audit loop, statistical power. Weak: "GPT-4 scores answers 1–10" with no validation. Closing: "A judge earns trust the same way a human rater does: anchored rubric, measured agreement with experts, bias checks, and ongoing audit. Platformise that loop — versioned rubrics, calibration sets, CI gates only above κ 0.7 — and evals become cheap enough to run on everything while staying honest enough to block a release."</p></article><nav class='pager'><a href='0014-browser-agent-for-legacy-web-workflows.html'>&larr; Browser Agent for Legacy Web Workflows</a><a class='next' href='0016-trajectory-evals-for-agents-that-take-50-steps.html'>Trajectory Evals for Agents That Take 50 Steps &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

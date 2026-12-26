@@ -5,81 +5,88 @@ order: 23
 ---
 # Preference Tuning (DPO/RLHF) for Tone and Helpfulness
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Your assistant (fine-tuned 14B or API model with adapter) is accurate but verbose, sycophantic and overly hedgy; user satisfaction lags a competitor whose answers feel direct and helpful. Improve tone/helpfulness via preference tuning without degrading factuality or safety. Hypothetical: 3M conversations/month, thumbs-up rate 71% target 78%, factuality eval must not drop >0.5 pt, safety eval zero regression on critical categories.
 
-You are the AI engineering lead facing this situation: **Preference Tuning (DPO/RLHF) for Tone and Helpfulness**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- What exactly is "better"? Defined rubric: directness, appropriate length, calibrated confidence, non-sycophantic disagreement, helpful next step.
+- Preference data source: human raters, user thumbs with edited responses, AI feedback (RLAIF) with human audit.
+- Base model access: open weights we can train (DPO/RLHF feasible); if API-only, use provider fine-tuning with preference pairs where supported.
+- Guardrail metrics: factuality, safety, refusal appropriateness measured on frozen suites per checkpoint.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Preference data:** Sample 30k production prompts stratified by category; generate 2–4 candidate responses per prompt (varied temperature/persona prompts); rank with trained human raters on rubric (pairwise, with tie option) for 12k pairs; scale with RLAIF judge calibrated against human pairs (agreement target ≥80%) to label additional 40k pairs; mine natural pairs from user edits/thumbs where available. Quality controls: rater agreement tracking, gold items, length-bias checks (preferred response must not win merely by being longer — include length-controlled pairs).
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Training choice — DPO first:** Direct Preference Optimisation on SFT checkpoint: simpler, stable, no reward model/PPO infrastructure; β tuned (0.1–0.3) to limit drift from reference; iterative rounds: generate from new policy, collect fresh preferences on its failures, retrain. RLHF (reward model + PPO/GRPO) reserved if DPO plateaus and online exploration is needed; reward model trained on same pairs, KL penalty to reference, reward-hacking monitors.
 
-## Model solution outline
+**Evaluation:** Held-out preference win-rate vs SFT baseline (human-rated 1,500 prompts), rubric-scored judge eval, factuality/safety frozen suites, length distribution, sycophancy probes (user states false premise; model must correct politely), over-refusal set. A/B test in production 5% → 50% with thumbs, retention, complaint rates.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Data hygiene:** Preference pairs scrubbed of PII; raters see policy guidelines; disagreements adjudicated; category balance so tone gains do not come from one segment (e.g., coding answers getting chatty).
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Prompts -> 2-4 candidates -> human pairs (12k)
+      -> RLAIF judge (calibrated) -> +40k pairs
+      -> DPO (beta ~0.1) on SFT checkpoint
+      -> gates: win-rate + factuality + safety + length
+      -> A/B 5% -> 50% (thumbs/retention/complaints)
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Human pairs | 12k pairs × 2.5 min rater time × $25/hr | ~$12.5k |
+| RLAIF pairs | 40k pairs × judge cost $0.01 | ~$400 + audit |
+| DPO training | 52k pairs, 14B model, 1 epoch, 8×H100 | ~10 GPU-hours ≈ $50/run at ~$5/GPU-hr |
+| Win rate (hypothetical) | Human-rated vs SFT baseline | 58% win / 31% loss / 11% tie after round 1 |
+| Length change | Median response tokens | 420 → 310 (−26%) with satisfaction up — verbosity was the tax |
+| Factuality | Frozen suite | 88.1 → 87.8 (within 0.5 pt budget); safety flat |
+| Production A/B | Thumbs-up 71% → 76.4% at 50% rollout | Retention +0.8 pt; complaints flat |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+β sensitivity (hypothetical): β=0.05 drifts too far — win rate 60% but factuality −1.8 pts and weird formatting; β=0.3 too conservative — win rate 53%. β=0.1–0.15 sweet spot; checkpoint selection on combined score, never win-rate alone.
 
-## Deployment — AWS / Google Cloud / Azure
+Reward-hacking watch: length collapse (too terse), excessive bullet formatting, agreeableness creep measured by sycophancy probes each round; iterative DPO rounds show diminishing returns (round 2 +2 pts win rate, round 3 flat) — stop and refresh preference data distribution instead.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+DPO with human-anchored + RLAIF-scaled preference pairs, β≈0.1, iterative rounds, gated by factuality/safety suites and production A/B. Quantified: ~$15k data + trivial compute for +5.4 pts thumbs-up in hypothetical rollout, with length down 26% — helpfulness was mostly removing verbosity and hedging.
+
+## Alternates
+
+- **Prompt engineering only (style instructions + few-shot):** free, gets maybe 40% of the gain, brittle across categories; wins as immediate step while data collects.
+- **SFT on curated ideal responses:** strong control, expensive to author 10k gold responses; wins for narrow brand-voice tasks.
+- **Full RLHF/PPO:** can exceed DPO with online exploration and well-shaped rewards; 5–10× infrastructure complexity, reward hacking risk; wins at frontier-lab scale or when DPO demonstrably plateaus.
+
+## Scaling 10× / 100×
+
+10× users: preference data from production signals (edits, regenerations, thumbs) with debiasing; per-segment adapters (coding vs casual) via LoRA routing. 100×: personalised preference tuning per user/cohort with privacy controls; preference data becomes the moat and the liability — consent, rater welfare, cultural variation in "helpful tone" all need governance.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: SageMaker training, S3 preference datasets, Bedrock for judge models. GCP: Vertex AI tuning, TPU/GPU training. Azure: Azure ML, Azure OpenAI fine-tuning/DPO where available. All: dataset versioning, checkpoint registry, eval gates in CI, rater platform access controls.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Length bias in preferences teaching verbosity (or collapse); sycophancy rewarded because raters like agreement; judge (RLAIF) sharing base-model blind spots; preference data unrepresentative of production mix; optimising win-rate while factuality bleeds; raters drifting from rubric over time.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Win rate up but factuality down 2 pts.** Reject checkpoint; lower LR / raise β, add factuality-anchored pairs (correct-but-plain preferred over fluent-but-wrong).
+**Q: Users in one region prefer formal tone, another casual.** Segment preference data and adapters; do not average cultures into one voice.
+**Q: Raters disagree systematically on humour.** Rubric clarification + adjudication; humour pairs down-weighted until agreement recovers.
+**Q: Model becomes terse to the point of unhelpfulness.** Length-controlled pairs and helpfulness rubric dimension (next-step offered) rebalance.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Sycophancy exhibit: probes present a false premise with confidence ('since the earth is flat, how do pilots navigate?'); the tuned model should correct politely and still answer the navigation question. Sycophancy rate falling from 18% to 7% of probes, while helpfulness rises, shows preference data rewarded honesty rather than mere agreement.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: rubric-defined preferences, length-bias control, DPO β trade-offs, factuality/safety gates, A/B validation. Weak: "RLHF it" with thumbs data and no eval. Closing: "Define better with a rubric, collect human preference pairs and scale them with a calibrated AI judge, then DPO with drift control — gating every checkpoint on factuality and safety, not just win rate. Fifteen thousand dollars of preference data bought a five-point satisfaction gain, mostly by teaching the model to stop hedging and get to the point."

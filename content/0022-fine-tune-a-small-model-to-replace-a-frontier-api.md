@@ -5,81 +5,94 @@ order: 22
 ---
 # Fine-Tune a Small Model to Replace a Frontier API
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+A classification/extraction feature (support ticket tagging + entity extraction) runs 8M requests/month on a frontier API at $0.045/request = $360k/month. Quality is good but margin is not. Proposal: fine-tune an open 8B model, self-host, match quality within 1 point. Constraints: p95 latency <800ms, data cannot leave VPC for training, quality gate on golden set, fallback path if small model degrades.
 
-You are the AI engineering lead facing this situation: **Fine-Tune a Small Model to Replace a Frontier API**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Task stability: label taxonomy changes quarterly, not weekly — fine-tuning cadence feasible.
+- Training data: 2 years of frontier outputs + human corrections; licence allows distillation from outputs? (Check provider terms — assumed permitted for own data; otherwise use human labels.)
+- Traffic shape: steady with 3× daytime peak; batching possible (async tagging for 70%).
+- Quality bar: macro-F1 within 1 pt of frontier on golden set; per-class floors for rare critical labels.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Data pipeline:** Mine production logs: inputs + frontier outputs + human corrections (gold where available). Clean: dedupe, PII scrub, class-balance (oversample rare critical classes), split train/val/golden with time-based split (train on past, test on future) to detect drift. Dataset v1: 180k examples, formatted as instruction→structured JSON output with schema.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Training:** Full fine-tune or LoRA on 8B base (LoRA first: cheaper, faster iteration; merge for serving). Sequence packing, 2–3 epochs, cosine LR, eval checkpoint selection on val F1 + JSON validity. Constrained decoding / JSON schema enforcement at serving to eliminate parse failures.
 
-## Model solution outline
+**Serving:** vLLM/TensorRT-LLM on GPU fleet, continuous batching, int8/FP8 quantisation validated against quality gate, autoscaling by queue depth; async path for batch tagging, sync path for interactive. Router: small model default; low-confidence or out-of-distribution inputs (confidence from logprobs/classifier head) escalate to frontier API — hybrid keeps quality tail covered.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Lifecycle:** Monthly retrain on fresh corrections + drift samples; champion/challenger shadow evaluation; canary 5% traffic with quality/cost dashboards; automatic rollback if F1 proxy or escalation rate breaches thresholds.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Prod logs -> clean/balance/time-split -> 180k examples
+      -> LoRA/full fine-tune 8B -> quality gate (F1+JSON)
+      -> vLLM serving (FP8, continuous batching)
+Request -> small model -> low confidence/OOD?
+                              | yes
+                              v
+                        frontier API escalation
+Monthly retrain -> shadow -> canary 5% -> rollback armed
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Current cost | 8M × $0.045 | $360k/mo |
+| Small-model throughput | 8B FP8 on H100, ~450 tok in/120 out, batched | ~55 req/s/GPU sustained |
+| Fleet sizing | 8M/mo = 3.1 req/s avg; peak 3× ≈ 9.3 req/s; HA + headroom | 2 GPUs active + 1 spare; even 4 GPUs is over-provisioned |
+| Serving cost | 3 × H100 cloud ~$2.20/hr × 730h + platform | ~$4.8k + $3k = ~$8k/mo |
+| Escalation cost | 6% routed to frontier × $0.045 × 8M | ~$21.6k/mo |
+| Total vs current | $8k + $21.6k vs $360k | ~$330k/mo saving (92%) |
+| Training cost | 180k examples × 570 tok ≈ 103M tok/epoch × 3 epochs, 8×H100 | ~45 GPU-hours (8×H100, ~6h wall) ≈ $100/run — negligible |
+| Latency | Batched small model, short outputs | p95 ~350ms vs frontier API ~900ms |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Quality (hypothetical): frontier macro-F1 91.2; fine-tuned 8B 90.6 overall, rare-class F1 improved by oversampling (+3 pts on critical class); with 6% escalation, blended 91.0. JSON validity 99.97% with constrained decoding vs 99.1% frontier free-form.
 
-## Deployment — AWS / Google Cloud / Azure
+Break-even logic: fine-tuning wins when volume × per-request saving exceeds platform + retraining overhead; here break-even is ~250k requests/month — 30× below actual volume. Below that, API simplicity wins.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Risks priced in: taxonomy change requires relabel/retrain cycle (~2 weeks); model licence/compliance review; GPU capacity management; quality drift monitoring (weekly golden-set scoring on sampled production inputs labelled by frontier/human).
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Decision
+
+Fine-tune 8B, self-host with constrained decoding, escalate low-confidence 6% to frontier. Quantified: ~$30k/mo all-in vs $360k, latency halved, quality within 0.2 pts blended — at 8M requests/month this is not close; the engineering effort goes into data pipeline and drift monitoring, not training.
+
+## Alternates
+
+- **Prompt-engineer frontier + caching:** cache hits maybe 15% on repeated tickets; cost →$306k/mo. Wins at low volume or rapidly changing task.
+- **Smaller API model (mini tier):** $0.008/req = $64k/mo, quality −2.5 pts hypothetical; wins if team cannot operate GPUs — respectable middle path.
+- **Classical ML (logistic regression / gradient boosting on embeddings):** $500/mo serving, F1 −6 pts, brittle to phrasing; wins for pure classification with stable taxonomy and no extraction.
+
+## Scaling 10× / 100×
+
+10× (80M req/mo): fleet ~20 GPUs, still ~$60k/mo serving; multi-task fine-tunes share fleet; distillation pipeline becomes a platform. 100×: custom silicon/quantisation research, regional fleets; per-request cost approaches $0.0002 and the frontier API is only for novel-task bootstrapping.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: SageMaker training + EKS vLLM serving, or Bedrock custom model import. GCP: Vertex AI training/tuning, GKE with L4/H100. Azure: Azure ML fine-tuning, AKS serving, or Azure OpenAI fine-tuned mini as managed alternative. All: VPC-only data, model registry with versioned datasets, GPU capacity reservations for peak.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Training on frontier outputs including its errors without human-correction weighting; random split leaking near-duplicates inflating val scores; ignoring rare-class floors behind macro averages; quantisation silently dropping quality (validate post-quantisation); no escalation path for OOD inputs; licence terms prohibiting distillation.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Taxonomy adds 5 labels next quarter.** Collect frontier/human labels for new classes (2 weeks), retrain, shadow-eval; router escalates new-label-like inputs meanwhile.
+**Q: Quality drifts as product changes.** Weekly drift scoring; escalation rate rising is early warning; retrain trigger at −1 pt.
+**Q: GPU outage in region.** Failover to frontier API automatically; cost spike bounded, quality maintained.
+**Q: Team wants to fine-tune everything now.** Apply break-even test per feature: volume, task stability, quality gap; most low-volume features stay on APIs.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Shadow exhibit: before cutover, the fine-tuned model scores two weeks of live traffic in shadow; disagreements with the frontier model are sampled for human labelling. In the hypothetical run, humans sided with the small model in 46% of disagreements, confirming blended quality parity and identifying two rare classes needing oversampling before launch.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: break-even maths, time-split eval, escalation hybrid, constrained decoding, drift lifecycle. Weak: "fine-tune and save money" without quality gates. Closing: "At eight million requests a month, a fine-tuned 8B model on three GPUs plus six percent frontier escalation costs about thirty thousand against three-sixty — with lower latency and quality held by golden-set gates. Training is the cheap part; the data pipeline, escalation router and drift monitoring are the product."

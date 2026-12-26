@@ -5,81 +5,89 @@ order: 12
 ---
 # Real-Time Voice Agent for Customer Support Calls
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Replace IVR + first-line agents for a telecom/utility with 1.2M calls/month, average handle time 6.5 min, cost/call $4.20. Voice agent must handle billing queries, outage status, plan changes, appointment booking; authenticate callers; hand off to humans with context. Hard constraint: conversational latency — response gap >1.2s feels broken; barge-in (caller interrupting) must work; accents and noisy lines are the norm.
 
-You are the AI engineering lead facing this situation: **Real-Time Voice Agent for Customer Support Calls**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Languages? English + Spanish v1; regional accents in both.
+- Authentication? Account number + OTP or voiceprint where consented; no account actions unauthenticated.
+- Containment target? 55% fully resolved without human in year one, CSAT ≥ current 4.1/5.
+- Telephony: SIP trunking into cloud; recording/consent laws per state/country.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Streaming pipeline:** Telephony (SIP/WebRTC) → streaming ASR (partials every 100–200ms) → dialogue manager (LLM with tools, streaming tokens) → streaming TTS (first audio from first sentence fragment). End-to-end budget: endpointing 300ms + ASR final 150ms + LLM first token 400ms + TTS first audio 250ms ≈ 1.1s p50; optimisations: speculative LLM start on ASR partials, filler/backchannel handling ("mm-hm") by a fast small model, pre-generated audio for fixed prompts (greetings, disclosures).
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Dialogue design:** Intent + slot state machine for transactional flows (authenticate → verify → act → confirm) with LLM handling open-ended phrasing and FAQ via RAG; tools for billing lookup, payment (PCI: DTMF/tokenised, card digits never through LLM), outage status, booking. Confirmation read-back for numbers/dates ("appointment Thursday 14th, 9 to 11 — correct?"). Sentiment/frustration detection triggers human handoff with transcript + summary + authenticated state so caller never re-authenticates.
 
-## Model solution outline
+**Robustness:** ASR confidence per slot; low confidence → targeted re-ask with constrained grammar ("say yes or no"); background-noise suppression; DTMF fallback for account numbers; silence handling with reprompts at 4s/8s then handoff.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Safety/compliance:** Call recording disclosure, PII redaction in transcripts/logs, no retention of voiceprints without consent, guardrails against agent promising credits beyond policy (tool-enforced caps).
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Caller -> SIP/WebRTC -> streaming ASR (partials)
+      -> dialogue manager (LLM + tools, slot state)
+      -> streaming TTS -> caller   [barge-in interrupts]
+Tools: billing / outage / booking (PCI via DTMF, not LLM)
+Frustration or low ASR conf. -> warm handoff
+      (transcript + auth state + summary to human)
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Call volume | 1.2M/mo × 6.5 min | 7.8M minutes/mo |
+| AI cost/min | ASR $0.006 + LLM (~900 tok/min turns) $0.008 + TTS $0.012 + telephony $0.008 | ~$0.034/min → $0.22/call |
+| Human cost/call | Fully loaded | $4.20 |
+| Containment value | 55% × 1.2M × ($4.20 − $0.22) | ~$2.63M/mo gross saving |
+| Handoff cost | 45% calls still human, but AHT −20% from pre-auth/summary | Additional ~$450k/mo |
+| Concurrency | Peak hour 9% of daily calls; 40k calls/day | ~3,600 calls/hr × 6.5 min ≈ 390 concurrent sessions |
+| Latency sensitivity | Each +300ms gap raises hang-up/repeat rate (hypothetical) | ~+2 pts abandonment — latency is revenue |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Eval: 2,000-call labelled set per language (intent, slot accuracy, task completion), live A/B by call type, guardrails: containment, CSAT, repeat-call rate within 7 days (fake containment detector), authentication failure rate, handoff rate by reason. ASR word-error rate tracked by accent cohort; a cohort >2× median WER blocks expansion for that cohort until fixed.
 
-## Deployment — AWS / Google Cloud / Azure
+Capacity: stateless media workers autoscale; LLM/TTS provider rate limits are the real ceiling — dual-provider failover tested monthly.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Streaming ASR→LLM+tools→TTS with state-machine transactional flows, speculative generation for latency, frustration-triggered warm handoff. Quantified: ~$0.22 vs $4.20 per contained call; 55% containment ≈ $2.6M/mo at hypothetical scale, gated by CSAT and repeat-call rate, not containment alone.
+
+## Alternates
+
+- **Speech-to-speech native audio model:** lower latency, natural prosody; weaker tool control, harder PII/PCI boundaries, transcript audit is derived not native. Wins for open conversation; hybrid (native audio for chat, pipeline for transactions) is the likely end state.
+- **Improved IVR + chat deflection:** cheap, containment caps ~20%, callers hate it. Wins as a stopgap.
+- **Human agents + real-time copilot:** CSAT-safe, no containment saving; wins for complex/regulated call types — keep for those queues.
+
+## Scaling 10× / 100×
+
+10× (12M calls/mo): media/LLM capacity contracts, per-language model tuning, proactive outbound calls (outage updates) reusing the platform. 100×: voice becomes the primary interface across products; on-device wake/endpointing, voice biometrics at scale, and regulatory scrutiny of synthetic voices — disclosure and consent infrastructure is the product.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Connect + Lex/Bedrock, Transcribe streaming, Polly, Lambda tools. GCP: Dialogflow CX / Vertex AI, Speech-to-Text streaming, Chirp TTS, CCAI. Azure: Communication Services, Azure Speech, Azure OpenAI. All: SIP trunk redundancy, region pinning for recordings, PCI-compliant payment capture separate from LLM path.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Latency budget blown by sequential (non-streaming) components; LLM hallucinating account balances instead of tool lookup; card numbers spoken into transcript logs; barge-in ignored so agent talks over caller; containment gamed by making human escape hard (repeat calls + complaints follow); accent cohorts silently failing.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Caller is angry from the first sentence.** Skip containment attempt: authenticate, summarise, warm-transfer with context; measure save rate separately.
+**Q: ASR keeps mishearing the account number.** Switch to DTMF entry after two failures; never guess digits.
+**Q: Outage storm: 10× call spike.** Proactive status message by area code, queue callback offers, autoscale; degrade to status+callback mode rather than failing.
+**Q: Agent offered a credit beyond policy.** Tool cap prevents execution; transcript audit flags the promise; proactive correction call workflow.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Handoff exhibit: when frustration is detected, the human agent receives transcript, authentication status, account summary and the exact point of failure before picking up, with a target pickup under 30 seconds. Callers rate these handoffs 4.3/5 in the hypothetical pilot, higher than cold transfers at 3.6, because nobody repeats their account number or story.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: streaming latency budget, state machine + tools, PCI separation, warm handoff, repeat-call guardrail, accent-cohort eval. Weak: "connect Whisper to GPT to TTS". Closing: "Stream everything — partial ASR, speculative LLM, sentence-level TTS — to keep gaps near a second; run transactions as a state machine with tool-enforced caps; hand off warm with authentication and summary intact. At roughly twenty-two cents per contained call versus $4.20 human, 55% containment is worth millions monthly, provided CSAT and repeat calls gate the rollout."

@@ -73,73 +73,88 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="llm-deployment-canary-shadow-and-rollback-for-prompts-models">LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A support AI handling <strong>1.8M conversations/month</strong> ships prompt/model changes weekly. Last quarter two changes silently degraded resolution rate by 3–4 points for days before anyone noticed; one provider model update changed tone overnight. Objective: a deployment pipeline where every prompt, model, retrieval or tool change is versioned, eval-gated, shadow-tested, canaried with automatic rollback, and attributable in production logs. Constraints: quality is probabilistic (no exact-match tests), human labels lag 48h, changes must ship same-day for incident fixes.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>What counts as a "change"? <em>Prompt, model version, temperature, retrieval index, tool schema, guardrail rules — all versioned as one release unit.</em></li>
+<li>Fast quality signals? <em>CSAT thumbs (4% response), escalation-to-human rate, containment, schema/tool error rates — available within minutes.</em></li>
+<li>Traffic segmentation? <em>By intent, language, customer tier; enterprise tier gets changes last.</em></li>
+<li>Rollback speed requirement? <em>&lt;5 minutes, no deploy needed — config flip.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Treat the whole AI configuration as a versioned artifact; offline eval gate → shadow (score, don't serve) → canary 1%→10%→50% with sequential statistical monitoring → full, with automatic rollback on guardrail breach. Every production response logs release ID so any metric can be sliced by version.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Release = {prompt, model, params, index, tools} versioned
+      -&gt; offline eval gate -&gt; shadow 5% (scored, unseen)
+      -&gt; canary 1% -&gt; 10% -&gt; 50% (sequential test)
+      -&gt; monitor containment/escalation/cost/latency
+      trigger breached -&gt; config flip rollback (&lt;5 min)</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="pipeline-exhibit">Pipeline exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Stage</th><th>Mechanism</th><th>Gate</th></tr></thead><tbody>
+<tr><td>Version</td><td>Release = {prompt hash, model pinned version, params, index version, tool schemas} in git + registry</td><td>Immutable; diff viewable</td></tr>
+<tr><td>Offline eval</td><td>4,000-case golden set + 1,000 adversarial; judge + deterministic checks</td><td>No regression &gt;0.5pt overall, &gt;1.5pt any segment</td></tr>
+<tr><td>Shadow</td><td>5% of live traffic mirrored; candidate answers scored, never shown</td><td>Judge win-rate ≥48% vs current, latency/cost within 10%</td></tr>
+<tr><td>Canary</td><td>1% → 10% → 50%, min 2h or 20k conversations per step, stratified by intent/tier</td><td>Sequential test on escalation + CSAT</td></tr>
+<tr><td>Monitor</td><td>Per-release dashboards: containment, escalation, CSAT, tool errors, cost/conv, latency</td><td>Auto-rollback triggers below</td></tr>
+<tr><td>Rollback</td><td>Config pointer flip to previous release; prompts/models are data, not code</td><td>&lt;5 min, rehearsed monthly</td></tr>
+</tbody></table></div>
+<h3 id="statistical-maths-how-fast-can-a-canary-detect-harm">Statistical maths: how fast can a canary detect harm?</h3>
+<p>Baseline escalation rate 18%. Detecting a +2-point rise (18%→20%) at 80% power, α=0.05 needs roughly:</p>
+<pre><code>n per arm ≈ (1.96+0.84)^2 x [0.18x0.82 + 0.20x0.80] / 0.02^2
+          ≈ 7.84 x 0.3076 / 0.0004 ≈ 6,030 conversations/arm
+At 1% canary of 60k conv/day = 600/day -&gt; 10 days. Too slow.
+At 10% canary = 6,000/day -&gt; ~1 day per step. Acceptable.</code></pre>
+<p>So 1% canary only catches catastrophes (error rates, latency, cost spikes); quality detection needs 10%+ or judge-scored shadow comparisons, which are paired (same conversation, both versions) and far more sensitive: 5,000 shadow pairs detect ~2-point win-rate shifts. Design consequence: shadow does the quality gate, canary does the safety/economics gate, and nobody pretends a 1% canary proves quality.</p>
+<p>Auto-rollback triggers (any, sustained 30 min): tool/schema error rate &gt;2x baseline, escalation +3 points vs control, cost/conversation +25%, p95 latency +40%, guardrail block rate anomaly. Rollback is automatic for safety triggers, human-approved for quality triggers during business hours — but the flip itself is one click either way.</p>
+<p>Provider model updates: pin dated versions; a provider deprecation becomes a scheduled migration through the same pipeline, never a surprise. Weekly "drift probe": golden set re-run against production release; score movement &gt;1 point without a release change means the world moved (provider, data, traffic mix) and gets investigated like an incident.</p>
+<p><strong>Recommendation:</strong> build release registry + logging first (week 1–2), offline/shadow gates (week 3), canary with auto-rollback (week 4). Incident-fix path: expedited lane with shadow-only gate and 10% canary, still versioned and rollback-able.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Feature flags + manual QA only.</strong> Wins for low-volume internal tools (&lt;10k conv/month) where a bad day is cheap. Loses here: probabilistic quality and 1.8M conversations make manual QA theatre.</li>
+<li><strong>Full blue/green with human-labelled evaluation per release.</strong> Wins when releases are monthly and stakes are regulatory. Loses on velocity: 48h label lag × weekly releases means the pipeline is always the bottleneck, so teams route around it.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x conversations, canary steps shorten (statistics fill faster) but segmentation matters more: canary by intent×language cells so a regression in one cell is not diluted. At 100x, release management becomes a platform: per-tenant release pinning, regional rollouts, and eval-set governance (who may add cases, preventing gate-gaming) dominate.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Config/release registry</td><td>AppConfig + DynamoDB</td><td>Cloud Deploy + Firestore</td><td>App Configuration + Cosmos DB</td></tr>
+<tr><td>Traffic splitting</td><td>ALB weighted targets / API Gateway</td><td>Cloud Run revisions / GKE</td><td>Container Apps revisions</td></tr>
+<tr><td>Shadow mirroring</td><td>Lambda/Kinesis mirror</td><td>Pub/Sub mirror</td><td>Event Hubs mirror</td></tr>
+<tr><td>Eval/judge</td><td>Bedrock Evaluations + custom</td><td>Vertex AI evaluation</td><td>AI Foundry evaluations</td></tr>
+<tr><td>Metrics/alerts</td><td>CloudWatch alarms → rollback Lambda</td><td>Cloud Monitoring → Workflows</td><td>Azure Monitor → Functions</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Keep release definitions cloud-neutral YAML in git; the pipeline logic (gates, triggers) is the asset.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Versioning the prompt but not the model/index/tools; the unversioned component is the one that changes.</li>
+<li>Golden set that only grows from past failures — it becomes a regression museum, blind to new intents; refresh from production sampling.</li>
+<li>Judge model from the same family/version as the candidate, grading its own style as quality.</li>
+<li>Canary traffic unrepresentative (internal users, one language) declaring a global win.</li>
+<li>Rollback that requires a deploy; if it is not a config flip rehearsed monthly, it does not exist.</li>
+<li>Averaging metrics across releases in dashboards; unattributed metrics hid the original incidents.</li>
+<li>Expedited lane becoming the normal lane; audit its usage rate.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Shadow win-rate 52% but canary escalation rises?</strong> Judge and users disagree — trust escalation; inspect segments where they diverge, likely tone/effort effects judges miss. Hold rollout.</p>
+<p><strong>Golden set passes, production degrades?</strong> Distribution shift: new intent, changed help-centre content, provider drift. Drift probe + per-intent canary slicing localises it.</p>
+<p><strong>Change must ship in 1 hour for an incident?</strong> Expedited lane: shadow gate, 10% canary 30 min, auto-rollback armed, post-hoc full eval within 24h.</p>
+<p><strong>Cost/conversation jumps 30% with quality flat?</strong> Rollback trigger fires; usual cause is context bloat or retry loops in a tool change.</p>
+<p><strong>Who approves releases?</strong> Automated gates approve; humans approve gate <em>changes</em>. Separation prevents deadline pressure eroding thresholds.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Release unit includes prompt+model+index+tools, pinned versions — 20 pts</li>
+<li>Canary power maths; shadow vs canary roles separated — 25 pts</li>
+<li>Auto-rollback triggers numeric and rehearsed — 20 pts</li>
+<li>Per-release attribution in logs/metrics — 15 pts</li>
+<li>Drift detection for provider/world changes — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0036-ai-product-imagery-for-e-commerce-catalogues.html'>&larr; AI Product Imagery for E-Commerce Catalogues</a><a class='next' href='0038-pii-and-privacy-architecture-for-llm-features.html'>PII and Privacy Architecture for LLM Features &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Two silent degradations happened because changes were unversioned and metrics unattributed. Now every prompt, model, index and tool change ships as one immutable release: offline eval gate, shadow scoring on 5% of live traffic, then canary steps with automatic rollback. The statistics matter — a 1% canary needs ten days to detect a two-point escalation rise, so shadow pairs carry the quality gate and canary carries safety and cost. Rollback is a config flip under five minutes, rehearsed monthly. Provider updates become scheduled migrations through the same pipeline, never surprises."</p></article><nav class='pager'><a href='0036-ai-product-imagery-for-e-commerce-catalogues.html'>&larr; AI Product Imagery for E-Commerce Catalogues</a><a class='next' href='0038-pii-and-privacy-architecture-for-llm-features.html'>PII and Privacy Architecture for LLM Features &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#pipeline-exhibit'>Pipeline exhibit</a><a class='toc-3' href='#statistical-maths-how-fast-can-a-canary-detect-harm'>Statistical maths: how fast can a canary detect harm?</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

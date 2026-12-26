@@ -73,73 +73,92 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="ai-product-imagery-for-e-commerce-catalogues">AI Product Imagery for E-Commerce Catalogues</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>AI Product Imagery for E-Commerce Catalogues</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A marketplace seller platform has <strong>2.4M SKUs</strong>; 38% have poor imagery (cluttered backgrounds, low resolution, single angle) and convert 31% worse than SKUs with studio shots. Studio photography costs $18/SKU and takes weeks. Objective: AI-generated/enhanced imagery (background replacement, lifestyle scenes, angle variants) at &lt;$0.40/SKU, lifting conversion on treated SKUs by ≥8% in A/B test, with <strong>zero tolerance for misrepresenting the product</strong> (colour, shape, included accessories) — returns and regulator complaints are the guardrail. Constraints: brand guidelines per category, model/human likeness rights, sellers must approve imagery for their listings.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Source image quality floor? <em>Assumed 85% of SKUs have at least one usable 800px+ product shot; 15% need seller re-upload prompts.</em></li>
+<li>Which categories are sensitive? <em>Apparel fit, cosmetics shade, jewellery scale — misrepresentation risk highest; electronics/food lower.</em></li>
+<li>Who approves? <em>Seller opt-in with preview; auto-publish only for background-cleanup tier.</em></li>
+<li>Rights on generated scenes/models? <em>No real-person likeness; synthetic models disclosed per platform policy.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Tier by risk: (1) background cleanup/replacement — product pixels untouched; (2) lifestyle scene compositing — product segmented and relit; (3) full generative variants — restricted categories excluded. Fidelity verification (product-region comparison) gates every tier; conversion A/B decides rollout, not image-quality scores.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>SKU photo -&gt; QC -&gt; segmentation mask (product pixels kept)
+      -&gt; scene generation x4 (product region forbidden)
+      -&gt; fidelity check: colour dE, shape IoU, label OCR
+      -&gt; rank/select -&gt; seller approval -&gt; publish
+      -&gt; A/B by SKU cluster, returns guardrail
+Tier 3 angle synthesis: rigid goods only</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="pipeline-exhibit">Pipeline exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Stage</th><th>Design</th><th>Key parameter</th></tr></thead><tbody>
+<tr><td>Ingest/QC</td><td>Resolution, blur, product-coverage checks; reject → seller guidance</td><td>≥800px, product ≥25% of frame</td></tr>
+<tr><td>Segment</td><td>Matting model extracts product mask incl. transparent/reflective handling</td><td>Mask IoU ≥0.97 on audit set</td></tr>
+<tr><td>Generate</td><td>Background/scene generation conditioned on category style guide; product region inpainting-forbidden</td><td>4 candidates/SKU</td></tr>
+<tr><td>Fidelity check</td><td>Compare product region before/after: colour ΔE, shape IoU, OCR of labels, accessory count</td><td>ΔE &lt;3, IoU &gt;0.98 or reject</td></tr>
+<tr><td>Rank/select</td><td>Aesthetic + category-fit scorer picks best candidate; human review for sensitive categories</td><td>Review 8% of SKUs</td></tr>
+<tr><td>Publish</td><td>Seller preview/approval; A/B assignment at SKU level</td><td>Rollback per SKU</td></tr>
+</tbody></table></div>
+<h3 id="economics-and-experiment-maths">Economics and experiment maths</h3>
+<pre><code>Cost/SKU   segmentation $0.01 + generation 4 candidates x $0.05 = $0.20
+           + fidelity checks $0.02 + review amortised $0.05 = ~$0.28
+Catalogue  2.4M SKUs x 38% poor imagery = 912k SKUs x $0.28 = $255k
+           vs studio 912k x $18 = $16.4M
+Value      treated SKUs assumed $42M/yr GMV at 12% take rate = $5.0M revenue
+           +8% conversion -&gt; +$400k/yr revenue, payback &lt; 8 months
+           (before counting return-rate guardrail effects)
+A/B sizing baseline conversion 2.1%, detect +8% relative (2.27%)
+           ~120k sessions/arm at 80% power (before SKU-cluster inflation) -&gt; ~1-2 weeks at category traffic</code></pre>
+<p>Fidelity is the licence to operate: generative models happily "improve" a product — extra buttons, wrong shade, invented logo text. The pipeline therefore never lets the generator redraw product pixels in tiers 1–2; it composites the segmented original into a generated scene with matched lighting/shadow. Tier 3 (angle variants via generative view synthesis) is allowed only where shape fidelity is verifiable (rigid goods) and excluded for apparel/cosmetics/jewellery. Label text is OCR-checked because garbled brand text is the fastest trust-killer in thumbnails.</p>
+<p>Guardrail metrics in the A/B: return rate (must not rise &gt;0.3 points), "item not as pictured" complaints, seller opt-out rate. A conversion win with a returns increase is a net loss once reverse logistics (~$7/return) is counted: +8% conversion on 912k SKUs at assumed volumes is ~+19k orders/month; a 0.5-point return-rate rise on those orders costs ~95 returns × $7 ≈ $665/month — small, but complaint-driven delisting risk is not.</p>
+<p><strong>Recommendation:</strong> tier 1–2 for all categories, tier 3 for rigid goods only; seller approval default-on; A/B by category with returns guardrail; expand only categories clearing +5% conversion with flat returns.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Seller-side capture app with guided photography</strong> (AR framing, auto background removal on phone). Wins for new listings and categories where authenticity matters most; imagery is real. Loses for the 912k-SKU back catalogue — sellers will not re-shoot old stock.</li>
+<li><strong>Full generative product shots from text/spec</strong> (no source photo). Wins for concept/pre-launch listings with no physical sample. Loses on fidelity: without source pixels there is nothing to verify against, and misrepresentation risk is uninsurable for existing SKUs.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x SKUs (24M) generation cost dominates: candidate count drops 4→2 with a better ranker, distillation to a smaller in-house model cuts $0.05→$0.015/image, and caching scene templates per category reuses backgrounds. Review capacity scales by exception only — fidelity-check failure rate, not volume, sets headcount. Seasonal refresh (holiday scenes) becomes a re-render job over the same masks: segmentation is computed once, scenes are cheap to redo.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Generation</td><td>Bedrock image models / SageMaker</td><td>Vertex AI Imagen-class</td><td>Azure OpenAI image models</td></tr>
+<tr><td>Segmentation</td><td>SageMaker custom endpoints</td><td>Vertex AI custom</td><td>Azure ML endpoints</td></tr>
+<tr><td>Batch pipeline</td><td>Batch + Step Functions</td><td>Batch + Workflows</td><td>Batch + Durable Functions</td></tr>
+<tr><td>Asset storage/CDN</td><td>S3 + CloudFront</td><td>Cloud Storage + CDN</td><td>Blob + Front Door</td></tr>
+<tr><td>Content moderation</td><td>Rekognition</td><td>Vision API SafeSearch</td><td>AI Content Safety</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Keep masks, fidelity scores and approval state in your own store; generation providers are interchangeable per category.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Generator redraws the product: colour drift, extra accessories, invented text — fidelity gate or fraud.</li>
+<li>Optimising aesthetic scores instead of conversion with returns guardrail.</li>
+<li>Synthetic human models without disclosure/likeness checks; category rules for apparel.</li>
+<li>Seller listings changed without approval; opt-outs and churn follow.</li>
+<li>Reflective/transparent products (glass, chrome) breaking segmentation silently; category-specific QC.</li>
+<li>Cultural/regional scene inappropriateness (backgrounds, props) at global scale.</li>
+<li>A/B contamination: same SKU in both arms via duplicate listings; assign by product cluster.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Conversion up, returns up 0.8 points in apparel?</strong> Roll back tier 2/3 for apparel, keep background cleanup; investigate fit/shade misrepresentation with complaint text mining.</p>
+<p><strong>Seller disputes generated image?</strong> One-click revert to original, dispute reason logged as training signal; approval flow already prevents most.</p>
+<p><strong>Brand-owner complaint about logo rendering?</strong> OCR fidelity check should have caught it; add brand-specific checks, purge affected SKUs, show audit trail of mask/fidelity scores.</p>
+<p><strong>Why 4 candidates, not 1?</strong> Ranker selection among 4 lifts aesthetic pass rate from ~62% to ~89% in pilot assumption; cost delta $0.15/SKU is repaid by conversion.</p>
+<p><strong>Regulator asks which images are AI-generated?</strong> Provenance metadata per asset (tier, model version, fidelity scores, approval) exportable per SKU; disclosure badge where required.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Risk-tiered generation; product pixels preserved — 25 pts</li>
+<li>Fidelity verification with numeric thresholds — 20 pts</li>
+<li>Unit economics and A/B sizing with returns guardrail — 25 pts</li>
+<li>Seller approval/provenance — 15 pts</li>
+<li>Category-specific traps — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0035-real-time-speech-translation-for-live-events.html'>&larr; Real-Time Speech Translation for Live Events</a><a class='next' href='0037-llm-deployment-canary-shadow-and-rollback-for-prompts-models.html'>LLM Deployment: Canary, Shadow and Rollback for Prompts+Models &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Thirty-eight percent of 2.4M SKUs have imagery that converts 31% worse, and studio shots at $18 each are $16M to fix. We segment the product, generate scenes around the untouched product pixels, and verify fidelity — colour, shape, label text — before anything publishes. That is about $0.28 per SKU. Rollout is an A/B by category gated not just on conversion, up 8% to win, but on returns and not-as-pictured complaints staying flat. Generative angle variants stay restricted to rigid goods; apparel and cosmetics get cleanup and compositing only. Sellers approve, provenance is recorded per asset."</p></article><nav class='pager'><a href='0035-real-time-speech-translation-for-live-events.html'>&larr; Real-Time Speech Translation for Live Events</a><a class='next' href='0037-llm-deployment-canary-shadow-and-rollback-for-prompts-models.html'>LLM Deployment: Canary, Shadow and Rollback for Prompts+Models &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#pipeline-exhibit'>Pipeline exhibit</a><a class='toc-3' href='#economics-and-experiment-maths'>Economics and experiment maths</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

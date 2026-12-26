@@ -5,81 +5,118 @@ order: 35
 ---
 # Real-Time Speech Translation for Live Events
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+A conference platform streams keynotes to **80k concurrent viewers** across 12 target languages. Human interpreters cost ~$900/language/hour and cannot cover parallel tracks. Objective: live translated captions (and optional dubbed audio) with **lag ≤3s behind speech**, caption quality ≥ human-interpreter adequacy on technical talks, cost <$60/language/hour all-in, graceful behaviour on applause, crosstalk and code-switching. Constraints: venue audio is messy (PA echo, audience mics), speakers use dense jargon and product names, viewers join mid-stream.
 
-You are the AI engineering lead facing this situation: **Real-Time Speech Translation for Live Events**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- Captions only, or dubbed audio too? *Captions primary; dubbed audio for top-4 languages as phase 2.*
+- Source languages? *English 80%, plus Spanish/German/Japanese keynotes; 12 targets.*
+- Latency tolerance by content? *Keynotes 3s; Q&A is harder (crosstalk) — 5s acceptable if labelled.*
+- Glossary available? *Speaker slides + product glossary in advance for keynotes; not for panels.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Streaming ASR → incremental translation with a stability policy (when to commit words) → caption rendering; the core trade-off is lag vs quality, controlled by how much context you wait for before translating. Glossary biasing and speaker adaptation are where technical-talk quality is won.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+6 tracks -> mixer feed -> streaming ASR (shared per track)
+      -> adaptive wait (clause boundary, max 1.8s)
+      -> 72 MT streams (6 x 12 languages)
+      -> caption CDN fan-out -> 80k viewers
+Glossary from slides -> ASR phrase hints + MT constraints
+Low ASR confidence -> hold caption / [applause]
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### Latency budget (p95, per language pipeline)
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Stage | Budget | Notes |
+|---|---|---|
+| Audio capture/transport | 250ms | WebRTC/RTMP ingest, 20ms frames, jitter buffer |
+| Streaming ASR partials | 600ms | Partial hypotheses every 200ms; finalised on phrase boundaries |
+| Translation wait policy | 1,200ms | Wait-k / adaptive: commit when ASR segment stable + clause boundary |
+| MT inference | 250ms | Small dedicated MT model per language pair, batched |
+| Caption distribution/render | 400ms | CDN fan-out, client render with 2-line rolling captions |
+| **Total lag** | **~2.7s** | Inside 3s objective |
+
+The wait policy is the quality dial: translating word-by-word produces garbage for verb-final languages (German/Japanese targets need the clause end). Adaptive policy: hold until ASR confidence stabilises and a clause boundary is detected, max hold 1.8s, then force-commit. Hypothetical pilot: fixed 500ms wait → COMET-style quality 0.71; adaptive ~1.2s average wait → 0.79; offline full-sentence translation → 0.83. The 3s lag budget buys most of the offline quality; chasing 1s lag would cost ~8 quality points.
+
+### Capacity and cost maths
+
+```
+Source streams        6 parallel tracks
+Language pipelines    6 tracks x 12 languages = 72 MT streams
+                      (ASR shared per track: 6 ASR streams, fan-out text)
+GPU per MT stream     small model, ~0.15 GPU at streaming batch
+Fleet                 72 x 0.15 = ~11 GPUs + 6 ASR GPUs + redundancy ~20 GPUs
+Cost                  20 GPU x $1.80/hr = $36/hr for ALL languages/tracks
+                      = $0.50 per language-hour vs $900 human
+```
+
+Fan-out architecture is why this is cheap: ASR runs once per track, translation is text-only and small. Distribution dominates at viewer scale: captions are ~0.2KB/s/viewer/language — 80k viewers ≈ 16MB/s aggregate, trivial for CDN; dubbed audio (phase 2) is 64kbps × viewers and needs TTS per language (streaming TTS ~0.3 GPU/language/track) plus lip-sync is explicitly out of scope.
+
+### Quality mechanics
+
+- **Glossary biasing:** product names/terms from slides injected into ASR (phrase hints) and MT (terminology constraints); untranslated brand terms preserved verbatim. Pilot assumption: term accuracy 78% → 94% with biasing.
+- **Speaker adaptation:** 60s of keynote audio adapts ASR (accent/noise); PA echo handled by venue feed tap (clean mixer output) rather than room mics — contractually require the mixer feed.
+- **Stability rendering:** committed caption text never changes on screen (flickering revisions destroy readability); only the trailing partial line updates, max 2 revisions.
+- **Confidence fallback:** low ASR confidence (applause, crosstalk) → show "[applause]"/hold last caption rather than hallucinated text; Q&A mics gated by push-to-talk metadata where available.
+
+**Recommendation:** captions for 12 languages on all tracks, adaptive wait policy, glossary biasing from slides, mixer-feed requirement in venue contract; dubbed audio phase 2 for top-4 languages. Gate launch on a rehearsal event: lag p95 ≤3s, term accuracy ≥92%, caption stability violations <1/minute.
+
+## Two alternates, when each wins
+
+- **End-to-end speech-to-speech translation model.** Wins on prosody/naturalness for dubbed audio and languages with scarce text MT. Loses today on controllability: no glossary enforcement, harder caption extraction, quality varies sharply by language pair, and debugging a bad translation has no intermediate transcript.
+- **Human interpreters + ASR captions in source language only.** Wins for flagship moments (CEO keynote, legal/regulatory content) where error cost is reputational. Loses on coverage economics: $900/language/hour × 12 × 6 tracks is $65k/hour.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+At 10x viewers (800k) inference cost barely moves — pipelines scale with tracks×languages, not viewers; CDN caption fan-out is the scaling item and it is cheap text. At 10x tracks/languages (60 tracks, 30 languages = 1,800 MT streams ≈ 270 GPUs) scheduling and per-pair quality monitoring dominate; low-resource pairs need quality gates before being offered, not after complaints.
 
 ## Deployment — AWS / Google Cloud / Azure
 
 | Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+|---|---|---|---|
+| Streaming ASR | Transcribe Streaming | Speech-to-Text streaming | Azure Speech streaming |
+| MT | Translate / SageMaker custom | Translation API / Vertex custom | Translator / custom models |
+| Dubbed TTS | Polly neural | Text-to-Speech | Azure Neural TTS |
+| Fan-out | CloudFront + IVS | Cloud CDN + Live Stream API | Front Door + partner live ingest (Azure Media Services retired 2024; verify current docs) |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Custom MT models per pair (fine-tuned on domain data) beat generic APIs on jargon; keep the pipeline model-agnostic per language pair.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Translating ASR partials immediately: revisions flicker, verb-final languages break; commit policy is a product feature.
+- Room-mic audio instead of mixer feed: echo/reverb halves ASR accuracy; fix at the venue contract, not in ML.
+- Product names translated literally or mangled; glossary biasing plus do-not-translate list.
+- Hallucinated captions during applause/silence; confidence gating and explicit non-speech tags.
+- One lag target for all language pairs; SOV targets need longer waits — set per-pair budgets.
+- Evaluating quality offline on clean audio; pilot on real venue recordings with PA echo.
+- Mid-stream joiners getting no context; caption history buffer (last 60s) per language.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Speaker code-switches mid-sentence?** Language ID per segment; ASR model with multilingual mode for panels; MT source language switches per committed segment.
+**Profanity/slur in Q&A?** Caption policy filter per target culture, applied at render; source transcript retained unfiltered for moderation.
+**Lag spikes during applause bursts?** ASR endpointing stalls; force-commit timer caps hold at 1.8s, captions catch up within one phrase.
+**Dubbed audio voice cloning of speaker?** Consent and rights first; default is a neutral TTS voice labelled as AI dub. Cloning only with explicit speaker agreement.
+**Quality regression for one pair after model update?** Per-pair canary on recorded rehearsal set; pin model versions per pair, roll back independently.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Lag budget by stage; wait policy as quality dial quantified — 25 pts
+- Fan-out economics: ASR once, MT per language — 20 pts
+- Glossary biasing and venue-audio realism — 20 pts
+- Caption stability/confidence fallback UX — 15 pts
+- Alternates with coverage economics — 20 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"Live translation is a lag-versus-quality trade: wait about 1.2 seconds for clause boundaries and you recover most of offline translation quality inside a 3-second total lag. Architecturally, ASR runs once per track and fans out to twelve small text-translation streams, so the whole event costs roughly $36 an hour in GPUs — fifty cents per language-hour against $900 for human interpreters. Glossary biasing from the slides fixes product names, a clean mixer feed fixes the audio, and committed captions never flicker. Humans stay for flagship moments; machines cover every track and language."

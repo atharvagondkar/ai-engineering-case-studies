@@ -73,73 +73,83 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="latency-engineering-for-a-streaming-ai-product">Latency Engineering for a Streaming AI Product</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Latency Engineering for a Streaming AI Product</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A consumer AI writing assistant streams answers token-by-token. Users churn when the first token is slow: currently <strong>TTFT (time to first token) p50 1.9s, p95 4.6s</strong>; inter-token latency p95 90ms makes text stutter; full answer (avg 380 output tokens) takes ~9s p50. Targets: TTFT p95 &lt;800ms, inter-token p95 &lt;50ms, no quality drop &gt;0.3 points, infra cost +≤25%. Traffic 6M sessions/day, peak:mean 4:1, users in 3 regions, prompt averages 2,400 input tokens including retrieval.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Where does TTFT time actually go today? <em>Assumed tracing: retrieval 420ms p95, prompt assembly/queueing 610ms, provider prefill 2,900ms, network/TLS 380ms, client render 290ms.</em></li>
+<li>Is quality tied to the big model for all requests? <em>No — 55% are short rewrites where a small model tested equal.</em></li>
+<li>Can we precompute anything per user? <em>Yes: profile/style context is stable per session.</em></li>
+<li>Streaming transport? <em>SSE over HTTP/2 today; WebSocket possible but app release cycle is 3 weeks.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Budget TTFT by stage with p95 allocations that sum under 800ms; attack the largest stage first (prefill), then queueing, then retrieval; treat tail latency (p95/p99) as the product, since churn correlates with the worst sessions; verify with real-user monitoring by region, not synthetic pings.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Client -&gt; edge (conn. reuse) -&gt; retrieval + auth (parallel)
+      -&gt; admission control (interactive pool reserved)
+      -&gt; prefill (cached static prefix; small model if easy)
+      -&gt; first token flush -&gt; SSE stream (25ms render coalesce)
+Decode: continuous batching + speculative decoding
+TTFT spans reported by region x tier x cache hit/miss</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="latency-budget-exhibit-p95-ms">Latency budget exhibit (p95, ms)</h3>
+<div class='table-wrap'><table><thead><tr><th>Stage</th><th>Today</th><th>Budget</th><th>How</th></tr></thead><tbody>
+<tr><td>Client → edge (TLS, routing)</td><td>380</td><td>90</td><td>HTTP/2 connection reuse, regional anycast endpoints, TLS session resumption</td></tr>
+<tr><td>Retrieval</td><td>420</td><td>150</td><td>Parallel vector+keyword, ANN index in-region, cache embeddings of frequent queries</td></tr>
+<tr><td>Queueing/admission</td><td>610</td><td>60</td><td>Per-tenant concurrency pools, shed batch traffic at peak, no head-of-line blocking</td></tr>
+<tr><td>Prefill (2,400 tok)</td><td>2,900</td><td>380</td><td>Prompt caching of 1,700 static tokens; small model for easy slice; speculative prefill</td></tr>
+<tr><td>First-token return + render</td><td>290</td><td>70</td><td>Flush first token immediately, render incrementally, no markdown re-parse per token</td></tr>
+<tr><td><strong>Total TTFT p95</strong></td><td><strong>4,600</strong></td><td><strong>750</strong></td><td></td></tr>
+</tbody></table></div>
+<h3 id="why-prefill-dominates-and-the-maths-of-fixing-it">Why prefill dominates, and the maths of fixing it</h3>
+<p>Prefill is compute-bound on input tokens. Caching the 1,700-token static prefix means only ~700 tokens are prefilled fresh: at an assumed 9,000 tok/s effective prefill for the large model under load, that is 700/9,000 ≈ 78ms of pure compute, versus 267ms uncached — the observed 2,900ms is mostly queueing inside the provider at peak plus uncached long prompts, which is why committed/provisioned capacity for the peak slice matters as much as caching. Routing the easy 55% to a small model (prefill ~25,000 tok/s, decode 90 tok/s vs 45) cuts their TTFT to ~250ms p95 and halves inter-token latency.</p>
+<p>Decode: 380 tokens at 45 tok/s = 8.4s total, matching the observed 9s. Users tolerate total time if text flows; stutter comes from inter-token p95 90ms. Continuous batching with a max batch tuned for latency (not throughput) plus speculative decoding (draft model proposes 4 tokens, target verifies; ~1.8x decode speedup at 65% acceptance) brings effective decode to ~75 tok/s and inter-token p95 under 50ms. Cost check: speculative decoding adds a draft model on the same GPU (~15% capacity), provisioned capacity adds ~20% at peak — total within the +25% envelope because small-model routing saves ~35% of token spend.</p>
+<h3 id="architecture">Architecture</h3>
+<p>Edge terminates in-region; retrieval and prompt assembly run concurrently with auth/profile fetch (they are independent — serialising them was costing ~300ms). Admission control: interactive traffic gets reserved concurrency; batch/enrichment traffic is preemptible. Streaming uses SSE with per-token flush and a 25ms client render coalesce window — coalescing below human perception (~30ms) without adding visible lag. Every stage emits timing spans; TTFT is reported by region × model tier × cache hit/miss, because a single global p95 hides a broken region.</p>
+<p><strong>Recommendation:</strong> ship in order — connection reuse + parallel retrieval (week 1, TTFT p95 → ~3.4s), prompt caching + small-model routing (weeks 2–3, → ~1.1s), provisioned peak capacity + speculative decoding (week 4, → ~750ms). Gate each step on quality eval and cost/session.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Self-host with a latency-tuned serving stack</strong> (continuous batching, speculative decoding, prefix-cache reuse across requests). Wins at sustained high volume where you control batching policy — provider APIs optimise their throughput, not your tail. Loses on time-to-ship and if peak:mean stays 4:1, since idle GPUs eat the cost budget.</li>
+<li><strong>Precompute/speculative generation</strong> (predict likely follow-ups, generate during user typing). Wins for constrained flows (autocomplete, suggested replies) where the next request is predictable. Loses for open-ended chat: wasted generation on wrong predictions can exceed savings, and stale precomputed answers create correctness bugs.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x (60M sessions/day) retrieval fan-out and cache-hit rate dominate: shard the ANN index, replicate hot shards, and expect prefix-cache hit rate to <em>improve</em> with volume (more sharing). At 100x, regional capacity planning and provider quota negotiation are the work; TTFT becomes a capacity-reservation problem, and you need graceful degradation tiers (smaller model, shorter context) defined before the incident, not during it.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Edge/streaming</td><td>CloudFront + ALB, Lambda response streaming</td><td>Cloud CDN + Cloud Run streaming</td><td>Front Door + Container Apps</td></tr>
+<tr><td>Model</td><td>Bedrock (prompt caching, provisioned throughput)</td><td>Vertex AI (context caching, provisioned throughput)</td><td>Azure OpenAI (prompt caching, PTUs)</td></tr>
+<tr><td>Retrieval</td><td>OpenSearch in-region</td><td>Vertex AI Vector Search</td><td>Azure AI Search</td></tr>
+<tr><td>Tracing/RUM</td><td>X-Ray + CloudWatch RUM</td><td>Cloud Trace + Web Vitals</td><td>App Insights</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Measure TTFT at the client (real-user monitoring); server-side timings systematically understate what users feel.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Optimising p50 while p95 churns users; report p95/p99 by region and tier.</li>
+<li>Buffering anywhere in the chain (proxy, framework, client markdown parser) silently kills streaming; test with a token-timestamp probe end to end.</li>
+<li>Max-batch-size tuning for throughput destroys inter-token latency; batch for latency, pay for capacity.</li>
+<li>Retrying a slow request doubles load during the exact peak that caused slowness; hedge only with admission control and a strict budget.</li>
+<li>Long system prompts re-sent uncached every turn; conversation history growth makes turn 10 slower than turn 1 unless summarised/cached.</li>
+<li>Synthetic monitoring from one region declaring victory while another region's retrieval is cross-continent.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>TTFT fixed but users still complain?</strong> Check inter-token stutter and time-to-<em>useful</em>-token: a fast "Sure! Here's…" followed by a pause feels broken. Measure time to first substantive token and stall count per answer.</p>
+<p><strong>Provider p95 degrades at peak despite caching?</strong> That is shared-capacity queueing; provisioned throughput for the peak slice or multi-provider failover with health-based routing.</p>
+<p><strong>Quality guardrail for small-model routing?</strong> Stratified eval per task; easy slice defined by measured equality, not intuition; automatic escalation if verifier fails.</p>
+<p><strong>Mobile on poor networks?</strong> Adaptive: shorter answers, smaller first chunk, resumable streams with sequence numbers so a dropped connection does not restart generation (and re-billing).</p>
+<p><strong>Cost of the latency programme?</strong> +20% capacity, +15% draft-model capacity, −35% token spend from routing → net roughly −5% cost/session at target latency.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Stage-by-stage p95 budget summing under target — 25 pts</li>
+<li>Prefill/caching/decode maths, not generic "optimise" — 25 pts</li>
+<li>Tail latency and per-region measurement — 15 pts</li>
+<li>Cost envelope respected with explicit trade-offs — 15 pts</li>
+<li>Streaming-specific traps (buffering, retries, stalls) — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0028-model-router-right-model-for-every-request.html'>&larr; Model Router: Right Model for Every Request</a><a class='next' href='0030-self-hosting-llms-quantisation-batching-gpu-economics.html'>Self-Hosting LLMs: Quantisation, Batching, GPU Economics &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"TTFT p95 is 4.6 seconds and tracing says prefill and queueing are 3.5 of them. We budget every stage to sum under 800 milliseconds: connection reuse and in-region retrieval, parallelising what was serial, caching the 1,700-token static prefix so only 700 tokens prefill fresh, routing the easy 55% to a small model, and provisioned capacity so peak queueing stops eating the budget. Speculative decoding fixes inter-token stutter. Net cost per session is flat to slightly down because routing savings pay for the capacity. We verify at the client, per region, at p95 — not with server pings."</p></article><nav class='pager'><a href='0028-model-router-right-model-for-every-request.html'>&larr; Model Router: Right Model for Every Request</a><a class='next' href='0030-self-hosting-llms-quantisation-batching-gpu-economics.html'>Self-Hosting LLMs: Quantisation, Batching, GPU Economics &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#latency-budget-exhibit-p95-ms'>Latency budget exhibit (p95, ms)</a><a class='toc-3' href='#why-prefill-dominates-and-the-maths-of-fixing-it'>Why prefill dominates, and the maths of fixing it</a><a class='toc-3' href='#architecture'>Architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

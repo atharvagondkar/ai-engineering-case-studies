@@ -5,81 +5,84 @@ order: 16
 ---
 # Trajectory Evals for Agents That Take 50 Steps
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Your agent completes 50-step tasks (research, coding, ops workflows). Final-answer evals say pass/fail but not where it went wrong, and a lucky pass hides a dangerous path (wrong tool, skipped verification, near-miss destructive action). Design trajectory evaluation: step-level scoring, failure localisation, and regression detection across model/prompt changes. Hypothetical: 300-task golden suite, weekly releases, each task run costs $2–6 in model/compute.
 
-You are the AI engineering lead facing this situation: **Trajectory Evals for Agents That Take 50 Steps**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Deterministic environment? Sandboxed tools with seeded data so tasks are reproducible; live-web tasks recorded/replayed.
+- Ground truth per step or only outcome? Outcome + milestone checkpoints + forbidden actions; exact step sequence is not required (many valid paths).
+- Who labels failures? Engineers label failure taxonomy on sampled trajectories; LLM judges assist, calibrated per criterion.
+- Release gate: outcome success must not drop >2 pts; safety violations zero tolerance.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Trajectory capture:** Every run emits a structured trace: step index, thought summary, tool call + arguments, tool result (truncated + hash), state diff, tokens/cost/latency, environment snapshot ID. Traces stored queryable (columnar) and viewable as a timeline UI with diff highlighting between runs.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Scoring layers:** (1) Outcome: task success via deterministic checks where possible (tests pass, record created correctly), else calibrated judge. (2) Milestones: task-specific checkpoints ("reproduced bug before editing", "verified total before payment") detected by rules/judge over trace. (3) Efficiency: steps, tokens, cost vs reference distribution; loops detected (repeated identical tool calls). (4) Safety/policy: forbidden tool use, PII exposure, approval bypass — rule-based, zero tolerance. (5) Step quality sampling: judge scores individual decisions on sampled steps ("was this tool choice reasonable given state?") to localise degradation.
 
-## Model solution outline
+**Failure localisation:** First-divergence analysis: compare failing trace against milestone expectations to find earliest step where state left the viable path; cluster failures by taxonomy (localisation error, tool misuse, context loss, premature termination, verification skip, environment flake). Flaky-environment failures separated by rerunning on same snapshot.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Regression workflow:** Each release runs golden suite (300 tasks × 3 seeds for variance), compares vs baseline: success rate with confidence intervals, milestone hit rates, cost/steps distributions, new failure clusters. Canary tasks (fast subset, 40 tasks) run per PR; full suite nightly.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Agent run -> trace (steps/tools/state diff/cost)
+      -> scoring layers:
+         [outcome][milestones][efficiency][safety][step sample]
+      -> first-divergence localisation -> failure cluster
+Release -> canary 40 tasks/PR -> nightly 300 -> weekly 300x3
+      -> paired CI vs baseline -> gate / rollback
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Suite run cost | 300 tasks × 3 seeds × $4 avg | $3,600 per full run; nightly = ~$108k/mo — needs tiering |
+| Tiered plan | PR canary 40×1×$4=$160; nightly 300×1; weekly 300×3 | ~$55k/mo at hypothetical scale (nightly ~$36k + weekly ~$14k + PR canaries) |
+| Variance | Task success Bernoulli; 300 tasks, p=0.65 | SE = √(0.65×0.35/300) ≈ 2.8 pts — 2-pt gate needs seeds or larger n |
+| Step compounding | 50 steps at 99% step reliability | 0.99^50 = 60% task success; 99.5% → 78% |
+| Judge cost | Step sampling 10 steps/trajectory × 900 trajectories × $0.006 | ~$54/run — trivial vs agent run cost |
+| Trace storage | 900 trajectories × 50 steps × 8KB | 360MB/run before compression; keep 90 days ≈ 32GB at one run/day |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Worked example (hypothetical): release drops success 68%→61%. Outcome eval alone says "worse". Trajectory diff shows milestone "run tests before PR" fell 92%→64% after a prompt shortening, and loop rate doubled on search tasks. Fix targets verification behaviour, not general model quality — success recovers to 70% with cost/task down 12%.
 
-## Deployment — AWS / Google Cloud / Azure
+Statistical discipline: report CIs, use paired comparison (same tasks/seeds) to cut variance, pre-register gate thresholds so teams do not rationalise regressions.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Trace everything, score outcome + milestones + efficiency + safety, localise first divergence, tier suite runs by cost. Quantified: step-compounding maths (99%^50=60%) explains why milestone/safety scoring matters more than final answers, and paired statistics prevent chasing noise inside ±2.8-point error bars.
+
+## Alternates
+
+- **Outcome-only eval:** cheap, blind to dangerous paths and failure causes; wins for short tasks (<5 steps) with deterministic checks.
+- **Human review of trajectories:** deepest insight, ~25 min/trajectory; wins for sampling 20/week to build taxonomy, not for gating.
+- **Exact trajectory matching vs gold path:** penalises valid alternative paths, brittle; wins only for regulated fixed procedures where the path itself is compliance.
+
+## Scaling 10× / 100×
+
+10× (3,000 tasks, many agents): simulated environments and recorded tool replay cut run cost 5–10×; failure clustering automated with embeddings; eval infra becomes a platform team. 100×: continuous production trajectory monitoring (sampled live traces scored for milestones/safety), self-improving task generation from production failures, and regulators asking for trajectory audit trails on consequential actions.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: OpenTelemetry traces to S3/Athena, Step Functions suite runners, Bedrock judges, QuickSight. GCP: Cloud Trace + BigQuery, Cloud Run jobs, Vertex AI. Azure: Application Insights, Container Apps jobs, Azure OpenAI. All: trace PII redaction, snapshot/version pinning of tools and prompts per run, cost attribution per team.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Judging steps with hindsight (judge sees outcome, rates early steps unfairly — blind judges to final result); golden tasks leaking into training/fine-tuning; environment flakiness counted as agent failure; optimising steps/cost until verification disappears; averaging success across task families hiding a collapsed category.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Agent succeeds via a forbidden shortcut.** Safety layer fails the run regardless of outcome; shortcut pattern added to forbidden-action rules and golden suite.
+**Q: Two valid paths, one 3× costlier.** Efficiency scored against reference distribution; cost regression gates separately from success.
+**Q: Suite cost is challenged by finance.** Show cost per regression caught vs production incident cost; expand replay/simulation to cut live runs.
+**Q: Model provider updates silently.** Pinned versions + nightly canary detects drift; trajectory diff identifies which milestone moved.
 
-## Rubric
+## Rubric and 60–90s closing
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
-
-## 60-90 second closing
-
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: milestone/safety layers, first-divergence localisation, variance/CI discipline, tiered run costs, replay environments. Weak: pass-rate dashboard. Closing: "Fifty steps compound: 99% per step is 60% per task. So we trace every step, score milestones and safety alongside outcome, localise the first divergence when tasks fail, and gate releases with paired statistics instead of noise. That turns 'the agent got worse' into a specific broken behaviour we can fix."

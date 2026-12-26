@@ -73,73 +73,90 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="fde-production-incident-at-the-customer-site-agent-giving-wrong-answers">FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Three weeks after launch, the customer's support lead escalates: the agent you deployed is <strong>giving wrong delivery-date answers</strong> — screenshots attached, two enterprise clients affected, sponsor asking "can we trust this thing?" You are the FDE on site. Traffic 25k conversations/day. Objective: contain, scope, fix, and restore trust with evidence — in the customer's building, under their incident process, without defensiveness. Constraints: customer owns the data and the customer relationship; your vendor's reputation and renewal are on the line; root cause unknown at escalation time.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>When did it start? <em>Check release/index/data changes in last 72h; assume a data pipeline change is suspect until cleared.</em></li>
+<li>Scope: which intents/clients? <em>Delivery-date intent; enterprise segment over-represented in screenshots.</em></li>
+<li>Can we safe-mode that intent immediately? <em>Yes — flag exists from launch runbook.</em></li>
+<li>Who communicates to affected clients? <em>Customer's account team, with our technical input; we do not contact their clients directly.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<p>Contain by intent, scope from logs, root-cause across data/model/prompt/tool layers, fix with eval proof, communicate on a cadence the sponsor sets. Presence matters: be in the room, bring numbers, never blame the customer's data in the first meeting even if it is the customer's data.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Escalation -&gt; safe-mode delivery-date intent (T+30m)
+      -&gt; reproduce + pull logs (release/records/tools)
+      -&gt; scope: sample 400 -&gt; ~1,450 affected
+      -&gt; root cause: ERP timezone shift (+5:30)
+      -&gt; fix: tz-normalise + contract test + drift monitor
+      -&gt; replay affected -&gt; correction list
+      -&gt; eval + shadow + canary re-enable, daily reports</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="timeline-first-24-hours">Timeline (first 24 hours)</h3>
+<div class='table-wrap'><table><thead><tr><th>Time</th><th>Action</th></tr></thead><tbody>
+<tr><td>T+0–30m</td><td>Acknowledge in customer's incident channel; declare severity with their IC; safe-mode delivery-date intent (template + human handoff)</td></tr>
+<tr><td>T+30–90m</td><td>Reproduce from screenshots; pull logs: release ID, retrieved records, tool calls for affected conversations</td></tr>
+<tr><td>T+2h</td><td>Scope estimate to sponsor: affected conversations, clients, time window</td></tr>
+<tr><td>T+4h</td><td>Root-cause hypothesis with evidence; fix candidate in staging</td></tr>
+<tr><td>T+8h</td><td>Fix validated on eval + replay of affected conversations; staged re-enable plan</td></tr>
+<tr><td>T+24h</td><td>Written incident summary: impact, cause, fix, prevention, monitoring added</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<h3 id="scoping-maths-hypothetical">Scoping maths (hypothetical)</h3>
+<pre><code>Delivery-date intent share        16% of 25k/day = 4,000/day
+Suspect window (pipeline change)  38 hours -&gt; ~6,300 conversations
+Sample 400, human-judge wrong date rate 23% (CI ±4pt)
+Estimated affected                ~1,450 conversations, ~210 enterprise
+Root cause found: ERP export timezone shift (+5:30) after customer
+  pipeline change -&gt; dates computed off by one day for orders after
+  18:30 UTC; agent faithfully reported wrong source data</code></pre>
+<p>The agent was "wrong" because its source data shifted — but from the customer's seat, our system gave wrong answers. Fix stack: (1) timezone-normalise ERP timestamps at ingestion with explicit offset handling + contract test on export schema; (2) sanity verifier: delivery dates in the past or &gt;60 days out trigger human handoff; (3) data-drift monitor: distribution of computed delivery offsets alerts on shift &gt;2h; (4) replay affected conversations through fixed pipeline to generate correction list for account teams.</p>
+<p>Re-enable: eval set augmented with timezone-boundary cases (150), pass ≥98% on delivery intent, shadow 12h, canary 10% with wrong-answer sampling, then full. Sponsor receives daily quality report for 2 weeks post-incident.</p>
+<p>Trust repair specifics: joint incident summary co-signed, prevention actions with owners/dates (ours and theirs, framed as system improvements), office hours with support leads, and a blameless review where the timezone contract test is presented as a shared gap: their pipeline changed, our ingestion trusted it silently.</p>
+<p><strong>Recommendation:</strong> safe-mode fast, scope with sampling, fix data contract + verifier + drift monitor, re-enable against eval, over-communicate for two weeks.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
+<ul>
+<li><strong>Full agent shutdown until root cause proven.</strong> Wins if wrong answers span intents or harm is severe (financial/safety). Loses here: localised intent, safe-mode contains it, shutdown punishes 84% healthy traffic and signals panic.</li>
+<li><strong>Quiet fix without incident process.</strong> Wins never when enterprise clients already have screenshots; discovery converts a data bug into a trust breach.</li>
+</ul>
+<h2 id="scaling">Scaling</h2>
+<p>At larger deployments the FDE cannot manually sample: automated wrong-answer detection (verifiers, judge sampling), per-intent quality SLOs with paging, and data-contract tests on every customer feed become standard. Incident playbooks per customer (contacts, safe-mode flags, comms templates) are prepared at launch, not improvised.</p>
+<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
+<div class='table-wrap'><table><thead><tr><th>Capability</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
+<tr><td>Safe-mode flags</td><td>AppConfig</td><td>Remote Config</td><td>App Configuration</td></tr>
+<tr><td>Log scoping</td><td>Athena/BigQuery-class analytics</td><td>BigQuery</td><td>Log Analytics</td></tr>
+<tr><td>Data pipeline tests</td><td>Glue Data Quality / custom</td><td>Dataplex/data quality</td><td>Purview/data quality</td></tr>
+<tr><td>Alerting</td><td>CloudWatch → PagerDuty</td><td>Cloud Monitoring</td><td>Azure Monitor</td></tr>
+</tbody></table></div>
+<p>Mechanics are commodity; pre-agreed incident roles and log access in the customer environment are the enablers.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Defending the model ("the agent was correct given data") before containing harm.</li>
+<li>Scoping from screenshots instead of log sampling; enterprise anecdotes skew estimates.</li>
+<li>Fixing the timezone bug without a contract test; the next export change re-breaks it.</li>
+<li>Re-enabling on a spot check instead of eval + shadow + canary.</li>
+<li>Vendor-side comms to customer's clients; account team owns that relationship.</li>
+<li>Incident summary that assigns blame; co-signed system improvements only.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Sponsor demands shutdown?</strong> Present containment evidence and healthy-intent metrics; offer enhanced monitoring + daily reports; if they still insist, comply gracefully with a re-enable plan — their system, their call.</p>
+<p><strong>Root cause is entirely customer's pipeline?</strong> Still our incident to help fix; prevention framed jointly; contract test protects both sides.</p>
+<p><strong>Affected enterprise client demands explanation?</strong> Support account team with timeline, affected orders list, correction confirmation; FDE available for technical session.</p>
+<p><strong>Wrong answers found in another intent during scoping?</strong> Widen safe-mode, re-scope, update sponsor same day — no surprises later.</p>
+<p><strong>Renewal conversation next month?</strong> Incident handled transparently with prevention evidence usually strengthens it; bring quality trend since fix.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Containment by intent within 30 minutes — 20 pts</li>
+<li>Log-based scoping with sampling and client impact list — 25 pts</li>
+<li>Root cause to data contract, fix + verifier + drift monitor — 25 pts</li>
+<li>Eval-gated re-enable — 15 pts</li>
+<li>Trust repair: cadence, co-signed summary, no blame — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0044-fde-eval-gate-fails-two-days-before-the-customer-launch.html'>&larr; FDE: Eval Gate Fails Two Days Before the Customer Launch</a><a class='next' href='0046-fde-scope-creep-and-stakeholder-conflict-mid-deployment.html'>FDE: Scope Creep and Stakeholder Conflict Mid-Deployment &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Escalation at T-zero, delivery-date intent in safe-mode within thirty minutes, healthy traffic untouched. Log scoping: about 6,300 conversations in the suspect window, 23% wrong in sampled answers, roughly 1,450 affected including 210 enterprise. Root cause was a timezone shift in the ERP export — the agent reported shifted source data faithfully, which is still our problem to fix. We normalise timestamps at ingestion, add a contract test on the export, a sanity verifier on implausible dates, and a drift monitor. Re-enable is eval-gated with timezone-boundary cases, and the sponsor gets daily quality reports for two weeks."</p></article><nav class='pager'><a href='0044-fde-eval-gate-fails-two-days-before-the-customer-launch.html'>&larr; FDE: Eval Gate Fails Two Days Before the Customer Launch</a><a class='next' href='0046-fde-scope-creep-and-stakeholder-conflict-mid-deployment.html'>FDE: Scope Creep and Stakeholder Conflict Mid-Deployment &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#timeline-first-24-hours'>Timeline (first 24 hours)</a><a class='toc-3' href='#scoping-maths-hypothetical'>Scoping maths (hypothetical)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

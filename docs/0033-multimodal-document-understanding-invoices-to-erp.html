@@ -73,73 +73,93 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="multimodal-document-understanding-invoices-to-erp">Multimodal Document Understanding: Invoices to ERP</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Multimodal Document Understanding: Invoices to ERP</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>A manufacturer receives <strong>1.2M supplier invoices/year</strong> (~4,600/workday) as PDFs, scans and photos, in 9 languages and thousands of layouts. Manual entry costs $4.10/invoice and takes 3 days; early-payment discounts (2/10 net 30) are missed. Objective: straight-through posting to ERP for ≥80% of invoices, field-level accuracy ≥99.5% on amount/vendor/date, cycle time &lt;4 hours, cost &lt;$0.80/invoice all-in. Constraint: a wrong posting creates payment errors and audit findings — accuracy gates outrank automation rate.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Document quality mix? <em>70% born-digital PDF, 20% clean scans, 10% phone photos with skew/glare.</em></li>
+<li>Master data quality? <em>Vendor master has duplicates; ~8% of invoices reference vendors with name variants.</em></li>
+<li>What must match before posting? <em>Three-way match: PO, goods receipt, invoice; tolerance ±0.5% or ±$5.</em></li>
+<li>Human review capacity? <em>AP team can review ~900 invoices/day at 3 min each.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
+<p>Pipeline by confidence: classify → extract (vision model) → validate deterministically (arithmetic, tax rules, master-data match) → auto-post or route to human review with the uncertain fields highlighted. Deterministic validation is the safety net that makes a probabilistic extractor postable.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Invoices -&gt; intake/classify -&gt; VLM schema extraction
+      -&gt; validate: arithmetic, duplicates, bank-change flag
+      -&gt; vendor + PO three-way match
+      -&gt; all gates pass? --yes--&gt; auto-post to ERP
+      | no
+      v
+Human review UI (field crops) -&gt; post / correct
+Review corrections -&gt; calibration set (monthly)</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="architecture-exhibit">Architecture exhibit</h3>
+<div class='table-wrap'><table><thead><tr><th>Stage</th><th>Design</th><th>Key parameter</th></tr></thead><tbody>
+<tr><td>Intake</td><td>Email/EDI/portal ingestion, virus scan, page splitting, de-skew/enhance photos</td><td>4,600 docs/day, peak 9,000</td></tr>
+<tr><td>Classify</td><td>Invoice vs credit note vs statement vs other; language ID</td><td>98.5% accuracy needed; errors are cheap if caught</td></tr>
+<tr><td>Extract</td><td>Vision-language model, schema-constrained JSON: vendor, tax ID, dates, line items, totals, currency, bank details</td><td>Per-field confidence scores</td></tr>
+<tr><td>Validate</td><td>Arithmetic (lines sum to subtotal, tax recomputed), date logic, currency, duplicate check (vendor+number+amount hash), bank-detail change flag</td><td>Hard fail → review</td></tr>
+<tr><td>Match</td><td>Fuzzy vendor match to master (tax ID exact, else name+address similarity ≥0.92), PO/receipt three-way match</td><td>Tolerance ±0.5% / ±$5</td></tr>
+<tr><td>Post/review</td><td>Auto-post if all gates pass; else human review UI with field highlighting and source crop</td><td>Review target ≤20%</td></tr>
+</tbody></table></div>
+<h3 id="economics-and-accuracy-maths">Economics and accuracy maths</h3>
+<pre><code>Current state   1.2M x $4.10 manual            = $4.92M/year, 3-day cycle
+Proposed unit cost
+  VLM extraction  ~3 pages x 1,200 img tok + prompt, ~$0.06/invoice
+  OCR fallback + validation compute            ~$0.02
+  Human review    20% x 3 min x $28/hr loaded = $0.28 avg per invoice
+  Platform/ERP integration amortised           ~$0.15
+  Total                                        ~$0.51/invoice = $612k/year
+Early-pay discount capture: if 30% of spend ($480M) becomes discount-eligible
+  at 2% on even half of it                     = ~$4.8M/year upside</code></pre>
+<p>Accuracy: field accuracy 99.5% sounds high until compounded — an invoice with 25 extracted fields at 99.5% each has 0.995^25 ≈ 88% chance of being fully correct. That is why auto-post requires <em>all</em> critical fields high-confidence <em>and</em> deterministic checks pass: arithmetic validation catches most amount errors (a misread digit usually breaks the sum), duplicate hash catches re-submissions, bank-change flag catches the fraud pattern that matters most. Target: auto-posted invoices have &lt;0.1% posting-error rate, measured by downstream reversals; overall straight-through 80% is the <em>result</em> of gates, not a quota to force.</p>
+<p>Confidence calibration: raw VLM confidence is poorly calibrated; calibrate per field on 20k labelled invoices (isotonic/Platt), set per-field thresholds to hit precision targets (amount ≥99.9% precision at threshold), and re-calibrate monthly as supplier mix drifts. Review queue prioritised by value × uncertainty so high-value invoices clear first for discount capture.</p>
+<p><strong>Recommendation:</strong> pilot on top-50 suppliers (55% of volume, stable layouts) for 6 weeks; expand by supplier cohort; gate each cohort on posting-error rate &lt;0.1% and review rate ≤25% before enabling auto-post for it.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+<li><strong>Template/OCR + rules per supplier.</strong> Wins when supplier count is small (&lt;100) and layouts stable — near-perfect accuracy, tiny unit cost. Loses at thousands of layouts: template maintenance becomes the bottleneck, and every supplier redesign breaks extraction silently.</li>
+<li><strong>Outsourced AP automation vendor.</strong> Wins when speed matters more than unit cost and ERP integration is standard. Loses on per-invoice pricing at 1.2M/year ($1.50–3.00 typical), data-residency constraints, and limited control over confidence thresholds/audit trail.</li>
 </ul>
-<p>State the evidence that would switch you between these.</p>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<p>At 10x (12M invoices/year) extraction cost scales linearly but review does not have to: better calibration and supplier-specific fine-tuning push straight-through toward 90%, and review concentrates on exceptions. Peak handling (month-end 3x) needs queue-based autoscaling and prioritisation by discount deadline. At 100x you are building a document platform; layout clustering and active learning (review corrections → training data) become core.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<tr><td>Document AI</td><td>Textract + Bedrock vision models</td><td>Document AI + Vertex Gemini</td><td>Document Intelligence + Azure OpenAI vision</td></tr>
+<tr><td>Workflow/queue</td><td>Step Functions + SQS</td><td>Workflows + Pub/Sub</td><td>Durable Functions + Service Bus</td></tr>
+<tr><td>Review UI hosting</td><td>ECS/Amplify</td><td>Cloud Run</td><td>Container Apps</td></tr>
+<tr><td>ERP integration</td><td>PrivateLink to SAP/Oracle</td><td>VPC-SC + interconnect</td><td>ExpressRoute + API Management</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Keep extraction schema and validation rules portable; they encode your AP policy, the vision model is replaceable.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Optimising straight-through rate as the headline metric; it incentivises loosening gates. Headline = posting-error rate and cost/invoice.</li>
+<li>Trusting VLM confidence uncalibrated; thresholds set on raw scores miss precision targets.</li>
+<li>Bank-detail changes auto-posted: classic invoice fraud. Any bank change → human verification via known contact, always.</li>
+<li>Duplicate invoices via resubmission with different scan quality; hash on semantic fields, not file bytes.</li>
+<li>Line-item extraction evaluated per-invoice instead of per-field; errors hide in averages.</li>
+<li>Review UI showing whole document instead of field crops; review time triples and accuracy falls.</li>
+<li>Training on review corrections without holding out an audit set; you lose the ability to measure.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Supplier sends intentionally ambiguous invoice?</strong> Validation gates fail → review; repeated patterns flagged to procurement. Extraction never guesses amounts.</p>
+<p><strong>Multi-page invoice with line items spanning pages?</strong> Page-level extraction with continuation detection, then arithmetic check across pages; failure routes to review with pages linked.</p>
+<p><strong>Currency/tax regime new country?</strong> Tax validation rules are config per jurisdiction; new country starts in review-all mode until calibrated on 500 labelled docs.</p>
+<p><strong>VLM provider outage at month-end?</strong> Queue absorbs hours; OCR+rules fallback for top suppliers; review team surge plan. Cycle-time SLA degrades gracefully, accuracy does not.</p>
+<p><strong>Measure ROI honestly?</strong> Cost/invoice all-in, discount capture $, posting-error reversals, cycle time — reported monthly against the $4.10 baseline.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Confidence-gated pipeline with deterministic validation — 25 pts</li>
+<li>Field-accuracy compounding maths; precision targets per field — 20 pts</li>
+<li>Unit economics incl. review labour and discount upside — 20 pts</li>
+<li>Fraud controls (bank change, duplicates) — 15 pts</li>
+<li>Cohort rollout gated on posting-error rate — 20 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0032-on-device-ai-for-a-mobile-app-offline-first.html'>&larr; On-Device AI for a Mobile App (Offline-First)</a><a class='next' href='0034-video-understanding-search-inside-1m-hours-of-video.html'>Video Understanding: Search Inside 1M Hours of Video &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"1.2M invoices at $4.10 manual entry is $4.9M a year and missed early-payment discounts. We extract with a vision model into a strict schema, then let deterministic validation — arithmetic, tax recomputation, duplicate hashes, three-way match — decide what auto-posts. Field accuracy compounds, so gates are per-field, calibrated, and strictest on amounts and bank details. Eighty percent straight-through at about $0.51 an invoice, humans reviewing the uncertain fifth with field-level highlighting. Rollout by supplier cohort, each gated on posting errors under 0.1% — automation rate is the outcome, never the target."</p></article><nav class='pager'><a href='0032-on-device-ai-for-a-mobile-app-offline-first.html'>&larr; On-Device AI for a Mobile App (Offline-First)</a><a class='next' href='0034-video-understanding-search-inside-1m-hours-of-video.html'>Video Understanding: Search Inside 1M Hours of Video &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#architecture-exhibit'>Architecture exhibit</a><a class='toc-3' href='#economics-and-accuracy-maths'>Economics and accuracy maths</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -73,73 +73,64 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="preference-tuning-dpo-rlhf-for-tone-and-helpfulness">Preference Tuning (DPO/RLHF) for Tone and Helpfulness</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Preference Tuning (DPO/RLHF) for Tone and Helpfulness</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Your assistant (fine-tuned 14B or API model with adapter) is accurate but verbose, sycophantic and overly hedgy; user satisfaction lags a competitor whose answers feel direct and helpful. Improve tone/helpfulness via preference tuning without degrading factuality or safety. Hypothetical: 3M conversations/month, thumbs-up rate 71% target 78%, factuality eval must not drop &gt;0.5 pt, safety eval zero regression on critical categories.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>What exactly is "better"? Defined rubric: directness, appropriate length, calibrated confidence, non-sycophantic disagreement, helpful next step.</li>
+<li>Preference data source: human raters, user thumbs with edited responses, AI feedback (RLAIF) with human audit.</li>
+<li>Base model access: open weights we can train (DPO/RLHF feasible); if API-only, use provider fine-tuning with preference pairs where supported.</li>
+<li>Guardrail metrics: factuality, safety, refusal appropriateness measured on frozen suites per checkpoint.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Preference data:</strong> Sample 30k production prompts stratified by category; generate 2–4 candidate responses per prompt (varied temperature/persona prompts); rank with trained human raters on rubric (pairwise, with tie option) for 12k pairs; scale with RLAIF judge calibrated against human pairs (agreement target ≥80%) to label additional 40k pairs; mine natural pairs from user edits/thumbs where available. Quality controls: rater agreement tracking, gold items, length-bias checks (preferred response must not win merely by being longer — include length-controlled pairs).</p>
+<p><strong>Training choice — DPO first:</strong> Direct Preference Optimisation on SFT checkpoint: simpler, stable, no reward model/PPO infrastructure; β tuned (0.1–0.3) to limit drift from reference; iterative rounds: generate from new policy, collect fresh preferences on its failures, retrain. RLHF (reward model + PPO/GRPO) reserved if DPO plateaus and online exploration is needed; reward model trained on same pairs, KL penalty to reference, reward-hacking monitors.</p>
+<p><strong>Evaluation:</strong> Held-out preference win-rate vs SFT baseline (human-rated 1,500 prompts), rubric-scored judge eval, factuality/safety frozen suites, length distribution, sycophancy probes (user states false premise; model must correct politely), over-refusal set. A/B test in production 5% → 50% with thumbs, retention, complaint rates.</p>
+<p><strong>Data hygiene:</strong> Preference pairs scrubbed of PII; raters see policy guidelines; disagreements adjudicated; category balance so tone gains do not come from one segment (e.g., coding answers getting chatty).</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Prompts -&gt; 2-4 candidates -&gt; human pairs (12k)
+      -&gt; RLAIF judge (calibrated) -&gt; +40k pairs
+      -&gt; DPO (beta ~0.1) on SFT checkpoint
+      -&gt; gates: win-rate + factuality + safety + length
+      -&gt; A/B 5% -&gt; 50% (thumbs/retention/complaints)</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Human pairs</td><td>12k pairs × 2.5 min rater time × $25/hr</td><td>~$12.5k</td></tr>
+<tr><td>RLAIF pairs</td><td>40k pairs × judge cost $0.01</td><td>~$400 + audit</td></tr>
+<tr><td>DPO training</td><td>52k pairs, 14B model, 1 epoch, 8×H100</td><td>~10 GPU-hours ≈ $50/run at ~$5/GPU-hr</td></tr>
+<tr><td>Win rate (hypothetical)</td><td>Human-rated vs SFT baseline</td><td>58% win / 31% loss / 11% tie after round 1</td></tr>
+<tr><td>Length change</td><td>Median response tokens</td><td>420 → 310 (−26%) with satisfaction up — verbosity was the tax</td></tr>
+<tr><td>Factuality</td><td>Frozen suite</td><td>88.1 → 87.8 (within 0.5 pt budget); safety flat</td></tr>
+<tr><td>Production A/B</td><td>Thumbs-up 71% → 76.4% at 50% rollout</td><td>Retention +0.8 pt; complaints flat</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>β sensitivity (hypothetical): β=0.05 drifts too far — win rate 60% but factuality −1.8 pts and weird formatting; β=0.3 too conservative — win rate 53%. β=0.1–0.15 sweet spot; checkpoint selection on combined score, never win-rate alone.</p>
+<p>Reward-hacking watch: length collapse (too terse), excessive bullet formatting, agreeableness creep measured by sycophancy probes each round; iterative DPO rounds show diminishing returns (round 2 +2 pts win rate, round 3 flat) — stop and refresh preference data distribution instead.</p>
+<h2 id="decision">Decision</h2>
+<p>DPO with human-anchored + RLAIF-scaled preference pairs, β≈0.1, iterative rounds, gated by factuality/safety suites and production A/B. Quantified: ~$15k data + trivial compute for +5.4 pts thumbs-up in hypothetical rollout, with length down 26% — helpfulness was mostly removing verbosity and hedging.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Prompt engineering only (style instructions + few-shot):</strong> free, gets maybe 40% of the gain, brittle across categories; wins as immediate step while data collects.</li>
+<li><strong>SFT on curated ideal responses:</strong> strong control, expensive to author 10k gold responses; wins for narrow brand-voice tasks.</li>
+<li><strong>Full RLHF/PPO:</strong> can exceed DPO with online exploration and well-shaped rewards; 5–10× infrastructure complexity, reward hacking risk; wins at frontier-lab scale or when DPO demonstrably plateaus.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× users: preference data from production signals (edits, regenerations, thumbs) with debiasing; per-segment adapters (coding vs casual) via LoRA routing. 100×: personalised preference tuning per user/cohort with privacy controls; preference data becomes the moat and the liability — consent, rater welfare, cultural variation in "helpful tone" all need governance.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: SageMaker training, S3 preference datasets, Bedrock for judge models. GCP: Vertex AI tuning, TPU/GPU training. Azure: Azure ML, Azure OpenAI fine-tuning/DPO where available. All: dataset versioning, checkpoint registry, eval gates in CI, rater platform access controls.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0022-fine-tune-a-small-model-to-replace-a-frontier-api.html'>&larr; Fine-Tune a Small Model to Replace a Frontier API</a><a class='next' href='0024-synthetic-training-data-for-a-rare-language-task.html'>Synthetic Training Data for a Rare-Language Task &rarr;</a></nav>
+<p>Length bias in preferences teaching verbosity (or collapse); sycophancy rewarded because raters like agreement; judge (RLAIF) sharing base-model blind spots; preference data unrepresentative of production mix; optimising win-rate while factuality bleeds; raters drifting from rubric over time.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Win rate up but factuality down 2 pts.</strong> Reject checkpoint; lower LR / raise β, add factuality-anchored pairs (correct-but-plain preferred over fluent-but-wrong).</p>
+<p><strong>Q: Users in one region prefer formal tone, another casual.</strong> Segment preference data and adapters; do not average cultures into one voice.</p>
+<p><strong>Q: Raters disagree systematically on humour.</strong> Rubric clarification + adjudication; humour pairs down-weighted until agreement recovers.</p>
+<p><strong>Q: Model becomes terse to the point of unhelpfulness.</strong> Length-controlled pairs and helpfulness rubric dimension (next-step offered) rebalance.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Sycophancy exhibit: probes present a false premise with confidence ('since the earth is flat, how do pilots navigate?'); the tuned model should correct politely and still answer the navigation question. Sycophancy rate falling from 18% to 7% of probes, while helpfulness rises, shows preference data rewarded honesty rather than mere agreement.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: rubric-defined preferences, length-bias control, DPO β trade-offs, factuality/safety gates, A/B validation. Weak: "RLHF it" with thumbs data and no eval. Closing: "Define better with a rubric, collect human preference pairs and scale them with a calibrated AI judge, then DPO with drift control — gating every checkpoint on factuality and safety, not just win rate. Fifteen thousand dollars of preference data bought a five-point satisfaction gain, mostly by teaching the model to stop hedging and get to the point."</p></article><nav class='pager'><a href='0022-fine-tune-a-small-model-to-replace-a-frontier-api.html'>&larr; Fine-Tune a Small Model to Replace a Frontier API</a><a class='next' href='0024-synthetic-training-data-for-a-rare-language-task.html'>Synthetic Training Data for a Rare-Language Task &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

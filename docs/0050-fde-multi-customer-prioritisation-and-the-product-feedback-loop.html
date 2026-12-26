@@ -73,73 +73,97 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="fde-multi-customer-prioritisation-and-the-product-feedback-loop">FDE: Multi-Customer Prioritisation and the Product Feedback Loop</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>FDE: Multi-Customer Prioritisation and the Product Feedback Loop</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>You are FDE across <strong>6 enterprise customers</strong> simultaneously. Each has a backlog of asks; two renewals land this quarter; product engineering can take 3 platform items next quarter. Customers range $300k–$1.8M ARR. Your week is finite: deep work for one customer starves another, and every customer believes they are the priority. Objective: a prioritisation system that is defensible to customers and product, renewals protected, and field learnings converted into platform roadmap — the FDE feedback loop that makes the product better for everyone.</p>
+<h2 id="clarifying-questions-answers-i-would-proceed-on">Clarifying questions (answers I would proceed on)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Renewal dates/ARR/health per customer? <em>Assumed known; two renewals this quarter totalling $2.1M ARR.</em></li>
+<li>Which asks are blockers vs enhancements? <em>To classify with evidence: usage data, workaround cost, contractual commitments.</em></li>
+<li>Product intake process? <em>Quarterly planning; FDE submits ranked, evidence-backed items.</em></li>
+<li>Your capacity allocation rules? <em>No customer &gt;40% of FDE time sustained; renewal-quarter customers get surge.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<p>Score asks on customer value, renewal risk, reuse across customers, and effort; allocate FDE time by portfolio, not loudest voice; run a weekly feedback loop into product with quantified field evidence; communicate "not now" with reasons and dates.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>6 customers scored: (ARR at risk + reuse + obligation)
+                    / engineer-weeks
+  -&gt; 3 platform items with evidence packs to product
+  -&gt; FDE-led items (adoption) handled immediately
+  -&gt; sequenced items get dates, not silent rejection
+Weekly field logs -&gt; monthly ARR-weighted synthesis
+  -&gt; quarterly planning -&gt; close loop with customers</code></pre>
+<h2 id="quantified-model-solution">Quantified model solution</h2>
+<h3 id="portfolio-exhibit-hypothetical">Portfolio exhibit (hypothetical)</h3>
+<div class='table-wrap'><table><thead><tr><th>Customer</th><th>ARR</th><th>Renewal</th><th>Health</th><th>Top ask</th><th>Class</th></tr></thead><tbody>
+<tr><td>A Insurer</td><td>$1.8M</td><td>This Q</td><td>Amber</td><td>Approval chains</td><td>Platform (reuse 8–12)</td></tr>
+<tr><td>B Bank</td><td>$1.2M</td><td>This Q</td><td>Green</td><td>Audit-log export</td><td>Platform (reuse all regulated)</td></tr>
+<tr><td>C Logistics</td><td>$900k</td><td>Next Q</td><td>Amber</td><td>Quote generation</td><td>Phase-2 workflow</td></tr>
+<tr><td>D Healthcare</td><td>$700k</td><td>Next Q</td><td>Red</td><td>Adoption/embedding</td><td>FDE-led, no eng</td></tr>
+<tr><td>E Retail</td><td>$450k</td><td>+2Q</td><td>Green</td><td>Image variants</td><td>Enhancement</td></tr>
+<tr><td>F Manufacturer</td><td>$300k</td><td>+2Q</td><td>Amber</td><td>ERP real-time sync</td><td>Adapter pattern</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<h3 id="prioritisation-scoring">Prioritisation scoring</h3>
+<pre><code>Score = (ARR at risk x churn-probability delta) + reuse value
+        + contractual obligation weight, divided by engineer-weeks
+
+A approval chains: $1.8M x 20% + reuse 10 customers -&gt; top platform item
+B audit export:    $1.2M x 10% + all regulated customers -&gt; platform item
+F ERP sync:        $300k x 15% + adapter pattern reuse -&gt; platform item 3
+C quote generation: large value but 4-6 wks + security review -&gt;
+  discovery now, build next quarter (sequenced, not rejected)
+D adoption:        FDE time, not engineering queue -&gt; immediate
+E image variants:  enhancement, no renewal risk -&gt; roadmap backlog</code></pre>
+<p>Three platform items submitted with evidence packs: customer quotes, usage/workaround data, ARR at risk, reuse list, eval criteria. Product gets decisions it can defend; customers get honest sequencing.</p>
+<h3 id="fde-time-allocation">FDE time allocation</h3>
+<pre><code>Baseline week (40h): A 9h, B 7h, C 5h, D 8h (red health), E 2h, F 5h, synthesis 4h
+Renewal surge: A/B +50% in final month, funded by pausing E/F
+  enhancements with explicit customer agreement
+Guardrails: no customer &gt;40% sustained; the 4h synthesis
+  block is protected (field notes -&gt; product evidence)</code></pre>
+<p>Feedback loop mechanics: weekly field log per customer (asks, workarounds, failures, quotes); monthly synthesis ranking themes by ARR-weighted frequency; quarterly planning input with scored items; close the loop with customers ("your audit-export ask shipped; here is the release") and with product (adoption of shipped items across accounts). Track loop health: % of FDE-submitted items accepted, time from field signal to roadmap decision, reuse realised vs predicted.</p>
+<p><strong>Recommendation:</strong> scored portfolio, three evidence-backed platform items, renewal surge allocation, weekly field-log discipline, explicit not-now communication with dates.</p>
+<h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
+<ul>
+<li><strong>Largest-customer-first always.</strong> Wins when one customer dominates ARR (&gt;50%). Loses here: D (red health, $700k) churns while A gets gold-plating; portfolio value destroyed quietly.</li>
+<li><strong>Equal time per customer.</strong> Wins for fairness optics in early-stage portfolios. Loses on renewal maths: $2.1M renewing this quarter deserves surge over green, distant renewals.</li>
+</ul>
+<h2 id="scaling">Scaling</h2>
+<p>At 20+ customers per FDE pod, scoring and field logs must be systemised (CRM-linked asks, ARR/health feeds, theme clustering) and FDE specialisation emerges (industry pods). The feedback loop becomes a product-management input channel with its own metrics, not one person's memory.</p>
+<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
+<div class='table-wrap'><table><thead><tr><th>Capability</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
+<tr><td>Customer health/usage data</td><td>QuickSight on product telemetry</td><td>Looker/BigQuery</td><td>Power BI/Azure Monitor</td></tr>
+<tr><td>Feature flags per customer</td><td>AppConfig</td><td>Remote Config</td><td>App Configuration</td></tr>
+<tr><td>Feedback/ask tracking</td><td>Internal tools on ECS</td><td>Cloud Run internal tools</td><td>Container Apps internal tools</td></tr>
+</tbody></table></div>
+<p>Cloud choice is incidental; portfolio data quality and disciplined field logs drive decisions.</p>
 <h2 id="traps">Traps</h2>
 <ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+<li>Loudest customer wins; quiet red-health account churns unnoticed.</li>
+<li>FDE as hero bottleneck: knowledge in one head, no field logs, product learns nothing.</li>
+<li>Submitting asks to product without ARR/reuse/effort evidence; they die in planning.</li>
+<li>Promising dates to customers before product commits.</li>
+<li>Renewal surge funded by silently neglecting others; agree pauses explicitly.</li>
+<li>Feedback loop one-way: customers never hear what their input changed.</li>
 </ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
+<h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
+<p><strong>Customer A demands exclusivity on approval chains?</strong> Platform feature with their configuration; exclusivity priced commercially if insisted, time-boxed, with product leadership approval.</p>
+<p><strong>Product rejects all three items?</strong> Escalate with ARR-at-risk evidence to product leadership; negotiate one item + discovery on others; inform customers honestly with revised sequencing.</p>
+<p><strong>D health worsens despite adoption work?</strong> Executive sponsor engagement, success plan with milestones, renewal-risk flag to account team early — no surprises.</p>
+<p><strong>Two customers need you same week for launches?</strong> Surge rules + pod backup; launch dates negotiated at planning stage to avoid collisions.</p>
+<p><strong>How prove FDE loop value internally?</strong> Renewal rate, platform items sourced from field, reuse realised, time-to-value per deployment — reported quarterly.</p>
 <h2 id="rubric">Rubric</h2>
 <ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
+<li>Portfolio scoring: ARR at risk, reuse, effort — 25 pts</li>
+<li>Renewal surge allocation with explicit trade-offs — 20 pts</li>
+<li>Evidence-backed product submissions — 20 pts</li>
+<li>Feedback loop closed with customers and product — 20 pts</li>
+<li>Not-now communication with sequencing — 15 pts</li>
 </ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0049-fde-bespoke-build-for-one-customer-vs-reusable-platform.html'>&larr; FDE: Bespoke Build for One Customer vs Reusable Platform</a><a class='next' href='index.html'>Home &rarr;</a></nav>
+<h2 id="60-90-second-closing">60–90 second closing</h2>
+<p>"Six customers, two renewals worth $2.1M this quarter, three platform slots. I score every ask by ARR at risk, reuse across customers and effort: approval chains, audit-log export and the ERP adapter pattern go to product with evidence packs; quote generation gets discovery now and build next quarter; the red-health healthcare account gets FDE adoption time, not engineering queue. My week is allocated by portfolio with renewal surge funded by agreed pauses, never by loudest voice. Weekly field logs turn customer pain into roadmap evidence, and customers hear back what their input changed — that loop is the FDE multiplier."</p></article><nav class='pager'><a href='0049-fde-bespoke-build-for-one-customer-vs-reusable-platform.html'>&larr; FDE: Bespoke Build for One Customer vs Reusable Platform</a><a class='next' href='index.html'>Home &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#portfolio-exhibit-hypothetical'>Portfolio exhibit (hypothetical)</a><a class='toc-3' href='#prioritisation-scoring'>Prioritisation scoring</a><a class='toc-3' href='#fde-time-allocation'>FDE time allocation</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

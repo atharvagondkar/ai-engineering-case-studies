@@ -73,73 +73,65 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="llm-observability-debugging-the-ai-got-worse">LLM Observability: Debugging 'The AI Got Worse'</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>LLM Observability: Debugging 'The AI Got Worse'</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Production LLM feature, 5M requests/day. Support reports quality dropped this week; no deploy by your team. Causes could be: provider model update, prompt/config drift, retrieval corpus change, traffic mix shift, upstream data breakage, or perception noise. Build observability that localises the cause within an hour. Constraints: PII in prompts, logging cost at scale, multiple teams/models/prompts in production.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>What is logged today? Request/response, model name, latency — but not prompt version, retrieval docs, or parameters. That gap is the problem.</li>
+<li>Quality signal: thumbs, task success, downstream conversion, sampled human/judge scores.</li>
+<li>Change surface: prompt registry, model versions, index builds, feature flags — all must emit change events.</li>
+<li>Retention: traces 30 days hot, aggregates 13 months.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Trace schema (OpenTelemetry-style):</strong> Every request emits a trace with spans: input classification, retrieval (doc IDs, scores, index version), prompt assembly (template ID+version, token counts), model call (provider, model version string, parameters, tokens, latency, finish reason), tool calls, guardrail decisions, output, user feedback join key. Prompt/response bodies stored redacted/sampled; hashes always stored for exact-match grouping.</p>
+<p><strong>Change timeline:</strong> Deploys, prompt versions, model version strings observed, index rebuilds, flag flips, provider status — one annotated timeline overlaid on quality/cost/latency charts. Most "mystery regressions" resolve at this step.</p>
+<p><strong>Quality monitoring:</strong> (1) Deterministic signals: format validity, refusal rate, empty/short response rate, tool error rate. (2) Sampled judge scoring (1% traffic, stratified) on rubric criteria. (3) User signals: thumbs rate, regeneration rate, task completion. (4) Distribution drift: input embedding/cluster mix, language mix, retrieval score distribution, output length distribution — PSI/KL alerts.</p>
+<p><strong>Debugging workflow:</strong> Alert → check change timeline → segment quality by model version/prompt version/traffic cluster/language → replay: rerun sampled failing inputs against previous prompt/model/index snapshot in sandbox → isolate variable → fix/rollback → add regression cases to eval suite.</p>
+<p><strong>Cost/latency observability:</strong> Tokens and cost per request by feature/team/model; cache hit rates; p50/p95 latency by span; budget alerts. Quality-per-dollar tracked so model swaps are judged on both.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Request -&gt; trace spans (retrieval/prompt/model/tools)
+      -&gt; quality signals: deterministic + 1% judge sample
+      -&gt; drift metrics (mix/language/retrieval scores)
+Alert -&gt; change timeline -&gt; segment by version/language
+      -&gt; replay failing inputs vs old snapshot
+      -&gt; isolate variable -&gt; fix/rollback -&gt; eval cases</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Trace volume</td><td>5M req/day × 3KB metadata</td><td>15GB/day metadata; bodies sampled 5% × 8KB = 2GB/day</td></tr>
+<tr><td>Storage cost</td><td>17GB/day × 30 days hot, columnar compression ~5:1</td><td>~100GB hot — trivial; bodies are the cost driver if unsampled</td></tr>
+<tr><td>Judge sampling</td><td>1% × 5M = 50k/day × $0.006</td><td>$300/day for continuous quality signal</td></tr>
+<tr><td>Detection power</td><td>Judge score SD 18, n=50k/day</td><td>Daily SE ≈ 0.08 pt — detect 0.5 pt shifts same-day</td></tr>
+<tr><td>Segment example</td><td>Overall thumbs −1.2 pts; segmented: one language −9 pts, others flat</td><td>Localises to language-specific corpus/prompt issue in minutes</td></tr>
+<tr><td>Replay cost</td><td>500 failing inputs × 4 variants × $0.02</td><td>$40 per investigation</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Worked incident (hypothetical): judge groundedness drops 84→76 over 6 hours, no team deploy. Timeline shows index rebuild at drop start; retrieval score distribution shifted; replay with previous index snapshot restores 83. Root cause: chunking change in ingestion pipeline owned by another team. Fix: rollback index, add retrieval-quality gate to index promotion. Time to localise: 35 minutes vs days of anecdote-trading without traces.</p>
+<p>Alert design: burn-rate alerts on quality SLOs (e.g., judge score, refusal rate) with segment breakdowns attached; avoid alerting on raw volume changes (marketing campaigns shift mix legitimately — drift metrics explain, quality-per-segment judges).</p>
+<h2 id="decision">Decision</h2>
+<p>Full trace schema with versioned everything, change timeline, sampled judge quality, drift metrics, and replay tooling. Quantified: ~$300/day judging + modest storage buys same-day detection of half-point quality shifts and hour-scale root-cause isolation at 5M requests/day.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Logs + dashboards only (no traces/judge):</strong> cheap, cannot attribute quality changes; wins for low-volume internal tools.</li>
+<li><strong>Vendor observability platform (LangSmith/Arize-style):</strong> faster to adopt, data leaves your cloud, per-trace pricing at 5M/day needs negotiation; wins for teams without platform capacity.</li>
+<li><strong>User feedback only:</strong> real but sparse/biased/lagging; wins as complement, never sole signal.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (50M req/day): trace sampling with tail-based retention (keep errors/low scores), streaming aggregation, judge sampling stratified smarter (0.2% suffices statistically). 100×: observability is a data platform — real-time quality control loops auto-rolling-back prompts/models, provider-level scorecards, regulatory audit trails per decision.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: OpenTelemetry → S3/Athena or OpenSearch, Bedrock invocation logging, QuickSight. GCP: Cloud Trace/Logging, BigQuery analytics, Vertex AI. Azure: Application Insights, Log Analytics, Azure OpenAI logging. All: PII redaction pipeline before storage, per-team cost attribution tags, access controls on trace bodies.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0018-guardrails-for-a-consumer-ai-companion-at-scale.html'>&larr; Guardrails for a Consumer AI Companion at Scale</a><a class='next' href='0020-synthetic-eval-data-without-fooling-yourself.html'>Synthetic Eval Data Without Fooling Yourself &rarr;</a></nav>
+<p>Logging model name but not version (provider updates invisible); averaging quality over shifting traffic mix (Simpson's paradox); judge sampling biased to short/easy requests; storing full prompts forever creating PII liability; alerts without segment breakdowns causing alert fatigue; no replay capability so root cause stays opinion.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Provider denies changing the model.</strong> Version strings, output-distribution fingerprints (length, refusal phrasing), and replay deltas provide evidence; dual-provider routing gives fallback.</p>
+<p><strong>Q: Quality drop only for one enterprise customer.</strong> Per-tenant segmentation; check their corpus/permissions/config before global rollback.</p>
+<p><strong>Q: Judge itself drifts.</strong> Judge version pinned, calibration set rescored weekly; judge changes treated as deploys on the timeline.</p>
+<p><strong>Q: Cost spiked 40% with flat quality.</strong> Token/cost spans localise: prompt template grew, cache hit rate fell, or retry loop — each has a distinct signature.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Segmentation exhibit: overall quality can fall while every segment improves if traffic mix shifts toward harder queries — Simpson's paradox in production form. Dashboards therefore show mix-adjusted quality alongside raw quality, and alerts fire on within-segment drops, preventing a marketing campaign's harder traffic from triggering a false rollback of a healthy release.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: versioned trace schema, change timeline, sampled judging with power maths, drift/segmentation, replay. Weak: "add logging and a dashboard". Closing: "'The AI got worse' is answerable when every request carries its prompt, model, index and retrieval versions, quality is judged continuously on a sample, and changes share one timeline. Segment, replay, isolate the variable — thirty-five minutes to root cause instead of a week of anecdotes, for a few hundred dollars a day."</p></article><nav class='pager'><a href='0018-guardrails-for-a-consumer-ai-companion-at-scale.html'>&larr; Guardrails for a Consumer AI Companion at Scale</a><a class='next' href='0020-synthetic-eval-data-without-fooling-yourself.html'>Synthetic Eval Data Without Fooling Yourself &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

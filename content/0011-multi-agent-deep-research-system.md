@@ -5,81 +5,90 @@ order: 11
 ---
 # Multi-Agent Deep Research System
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Build a "deep research" product: user asks a complex question ("should we enter the Indonesian EV charging market?"), system spends 5–20 minutes browsing 50–200 sources and returns a structured, cited report with tables and a recommendation. Hypothetical scale: 30k reports/day, willingness-to-pay implies cost/report must stay under $1.50, citation accuracy is the brand — one fabricated reference is a public failure.
 
-You are the AI engineering lead facing this situation: **Multi-Agent Deep Research System**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Sources: public web only, or user documents too? Web + uploaded docs + licensed databases (filings, patents) via connectors.
+- Depth tiers? Quick (2 min), Standard (8 min), Deep (20 min) with explicit budgets.
+- Output: report with citations, plus source list and confidence notes; exportable.
+- Freshness: search index minutes old; pages fetched live for citation fidelity.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Orchestrator–worker design:** A lead planner decomposes the question into 6–12 sub-questions with a research plan the user can see/edit. Parallel worker agents each own a sub-question: iterative search → fetch → extract claims with source spans → return a compact evidence brief (claims, citations, contradictions, gaps), not raw pages. The lead synthesises briefs into the report; a verifier agent checks every cited claim against its fetched source span (entailment), flags unsupported sentences for rewrite or removal. A gap-check loop: synthesis identifies unanswered sub-questions → one more worker round, budget permitting.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Why workers return briefs:** Context economics. 150 pages × 4k tokens = 600k tokens if stuffed into one context, with attention diluted; briefs compress ~20:1 while preserving citation pointers to exact spans stored in an evidence store. Workers run in parallel, so wall-clock is set by the slowest sub-question, not the sum.
 
-## Model solution outline
+**Search/fetch layer:** Multiple search providers for coverage, fetcher with readability extraction, PDF/table parsing, paywall/robots respect, per-domain rate limits, cache of fetched pages (TTL by source type). Source quality scoring: primary/official > reputable media > blogs/forums; scoring shown in report appendix, and low-quality sources cannot be sole support for a key claim.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Budget controller:** Token, search-call, fetch and time budgets per tier enforced in code; workers degrade gracefully (fewer sources, shallower iteration) rather than dying mid-report. Progress streamed to UI (plan, sources found, sections drafting).
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Question -> lead planner -> 6-12 sub-questions
+                  |
+      +-----------+-----------+-----------+
+      v           v           v           v
+  [Worker]    [Worker]    [Worker]    [Worker]  (parallel)
+  search/fetch/extract claims+spans -> evidence briefs
+      +-----------+-----------+-----------+
+                  v
+      synthesis -> verifier (claim vs span)
+                  | unsupported / gaps
+                  v
+            rewrite / one more worker round
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Worker cost | 10 workers × 12 steps × 9k tok avg, mid model $1.25/$5 per 1M blended ~$2 | ~$2.16 → too high; route workers to small model, lead/verifier frontier |
+| Optimised cost | Workers small model ($0.40 blended): $0.43 + lead synthesis 60k tok frontier $0.35 + verifier $0.20 + search/fetch APIs $0.25 | ~$1.23/report Standard |
+| Daily cost | 30k × $1.23 | ~$37k/day ≈ $1.1M/mo |
+| Latency | Workers parallel: p50 worker 3.5 min + synthesis/verify 2 min | ~6 min Standard p50, 11 min p95 |
+| Citation check | ~120 claims/report, verifier entailment per claim batched | Unsupported-claim rate target <2% post-verify |
+| Cache value | Fetched-page cache hit 35% on popular topics | Search/fetch spend cut ~1/3 |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Eval: 200 research questions with expert-written reference reports; scoring rubric (coverage, factual accuracy via claim sampling, citation precision, synthesis quality) by human graders monthly + automated claim-check on every report. Adversarial set: questions where top search results are SEO spam or contradictory; system must surface disagreement, not pick the loudest source.
 
-## Deployment — AWS / Google Cloud / Azure
+Quality lever quantified (hypothetical A/B): verifier pass cuts unsupported claims 7.8%→1.6% for +$0.20/report and +40s — clearly worth it; a second gap-fill round adds coverage +4 points for +$0.35 — worth it only on Deep tier.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Planner + parallel evidence workers + synthesis + claim verifier, tiered budgets, model routing by role. Quantified: ~$1.23/report and ~6 minutes at Standard tier, with verification buying a 5× reduction in unsupported claims.
+
+## Alternates
+
+- **Single agent, long context, sequential browsing:** simpler, 3–4× slower, context pollution degrades synthesis; wins for Quick tier / simple questions — route by complexity classifier.
+- **RAG over a pre-indexed web corpus:** fast and cheap, stale and coverage-limited, citations to snippets not fetched pages; wins for news-style Q&A, not research reports.
+- **Human analyst marketplace:** highest quality, $200–2,000/report and days of latency; wins for board-level decisions — offer as escalation tier.
+
+## Scaling 10× / 100×
+
+10× (300k reports/day): search/fetch infrastructure and provider rate limits dominate; negotiate bulk APIs, expand page cache, precompute research on trending topics. Worker fleet is embarrassingly parallel. 100×: personalised research agents running continuously (monitoring competitors/markets), proprietary data connectors become the moat, and cost/report must fall 10× via distilled worker models — research becomes a subscription utility.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Step Functions/ECS worker fleet, Bedrock model routing, OpenSearch evidence store, S3 report artefacts. GCP: Cloud Run jobs, Vertex AI, BigQuery usage analytics. Azure: Container Apps jobs, Azure OpenAI, AI Search. All: egress controls for fetcher (SSRF protection), per-user data isolation for uploaded docs, audit trail of sources per report.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Fabricated or misattributed citations; workers echoing the same underlying wire article as "independent" confirmation; SEO/content-farm sources treated as evidence; synthesis smoothing over genuine expert disagreement; budget blowout on vague questions (clarify scope first); stale pages cited for current facts without dates.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Sources fundamentally disagree on market size.** Report range with methodologies compared, recommend which to trust and why; never average incompatible numbers.
+**Q: User uploads confidential docs.** Evidence store tenant-isolated; web workers never see doc content; synthesis cites docs and web separately labelled.
+**Q: Report needed in 90 seconds.** Quick tier: 3 workers, small models, fewer sources, explicit "preliminary" labelling with upgrade path.
+**Q: A cited page changes after report delivery.** Store fetched snapshot hash + excerpt; citations resolve to the snapshot, with live link secondary.
 
-## Rubric
+## Rubric and 60–90s closing
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
-
-## 60-90 second closing
-
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: evidence-brief compression, parallel workers, claim-level verification, budget tiers, source-quality scoring. Weak: one agent browsing sequentially into a giant context. Closing: "Plan the research, fan out parallel workers that return cited evidence briefs instead of raw pages, synthesise centrally, then verify every claim against its source before delivery. Model routing by role keeps a standard report near $1.20 and six minutes, and the verifier is what makes the citations trustworthy enough to act on."

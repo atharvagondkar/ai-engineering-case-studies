@@ -5,81 +5,90 @@ order: 14
 ---
 # Browser Agent for Legacy Web Workflows
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Operations team performs 30k tasks/month in legacy web portals with no APIs: insurer portals, government sites, supplier EDI web UIs — data entry, status checks, document downloads. Each takes a human 11 minutes. Build a browser agent that completes them reliably. Constraints: sites change without notice, sessions expire, CAPTCHAs/MFA exist, some actions are irreversible (submit claim), credentials are sensitive, terms of service and audit requirements apply.
 
-You are the AI engineering lead facing this situation: **Browser Agent for Legacy Web Workflows**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- How many distinct workflows/sites? 14 sites, 38 workflows; top 10 workflows = 80% volume.
+- Human-in-loop acceptable? Yes: agent prepares, human approves irreversible submits initially.
+- Credentials: per-site service accounts where allowed, vaulted; MFA via TOTP seeds in vault where policy permits.
+- Success bar: ≥92% task completion without human rescue on top workflows; zero wrong submissions.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Hybrid: deterministic playbooks + agent fallback.** For each workflow, record a playbook: DOM selectors/accessibility tree targets, steps, validations, expected page states. Agent executes playbook steps with per-step verification (element present, value set, page title/URL matches); on mismatch, a vision+DOM LLM agent attempts recovery (find equivalent element, handle popup/banner) within a step budget, else escalates to human with screenshot + state. Pure free-form browsing is the fallback, not the default — reliability maths demands it (below).
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Perception:** Accessibility tree + DOM snapshot primary (cheap, precise); screenshot + vision model when DOM is canvas/shadow-DOM hostile or for verification of visual state. Element grounding by role/label/text, never raw coordinates alone when a selector exists.
 
-## Model solution outline
+**Safety:** Action risk tiers: read/navigate free; form-fill free; submit/pay/delete requires approval (initially human, later policy-based for proven workflows); allowlisted domains only; downloads scanned; credentials injected by vault into browser, never visible to the model; full session recording (DOM diffs + screenshots) for audit and playbook repair.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Self-healing:** Failed selectors trigger candidate re-grounding; successful recoveries proposed as playbook updates reviewed by ops engineer; site-change detection via nightly smoke runs of read-only paths.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Task -> playbook step -> verify page state --ok--> next step
+              | mismatch
+              v
+      vision+DOM recovery (step budget)
+              | fail / irreversible action
+              v
+      human rescue / approval gate
+Credentials: vault -> browser only, never to model
+Session recording -> playbook patch proposal -> ops review
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Human baseline | 30k tasks × 11 min × $28/hr loaded | ~$154k/mo |
+| Agent cost/task | ~35 steps; DOM context 6k tok/step small model + vision on 20% steps | ~$0.55 model + $0.25 browser compute ≈ $0.80 |
+| Completion (hypothetical) | Playbook path 94% × recovery of half the rest | ~97% top workflows; 88% long tail |
+| Human rescue cost | 5% × 30k × 11 min × $28/hr | ~$7.7k/mo |
+| Net saving | $154k − ($24k agent + $7.7k rescue + $12k platform) | ~$110k/mo |
+| Reliability maths | Free-form agent 98% per-step success, 35 steps | 0.98^35 = 49% task success — hence playbooks + verification |
+| Latency | Playbook step 0.8s; agent recovery step 4–6s | Median task 45s vs 11 min human |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Eval: golden task suite per workflow on staging/mirror sites + recorded-page replay; metrics: completion rate, wrong-action rate (target 0 on submits), rescue rate, steps/task, cost/task. Every production failure classified: site change, data exception, agent error, auth/session — playbook fixes prioritised by volume × failure rate.
 
-## Deployment — AWS / Google Cloud / Azure
+## Decision
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Playbook-first browser automation with verified steps, LLM recovery, approval gates on irreversible actions, vaulted credentials invisible to the model. Quantified: per-step reliability compounding (0.98^35≈49%) kills pure free-form agents for 35-step workflows; playbooks lift completion to ~97% at ~$0.80/task vs ~$5.10 human.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Alternates
+
+- **Pure vision agent (screenshot→click):** generalises to new sites instantly, slow/expensive, compounding errors; wins for one-off long-tail tasks, not 30k/month operations.
+- **RPA (UiPath-style) without LLM:** reliable until sites change, brittle selectors, no recovery; wins in frozen enterprise desktops.
+- **Negotiate APIs / EDI with counterparties:** correct long-term for top partners, 6–18 month timelines; agent bridges meanwhile and its usage data prioritises API business cases.
+
+## Scaling 10× / 100×
+
+10× (300k tasks/mo, 200 sites): playbook factory (record → generate → test), browser fleet autoscaling, per-site health dashboards. 100×: agent operates across the open web for consumers — trust, ToS, anti-bot arms race and liability dominate; verified agent identity and site opt-in protocols become necessary infrastructure.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: ECS/Fargate browser workers (Playwright), Secrets Manager vault, S3 session recordings, Bedrock vision/text models. GCP: Cloud Run jobs, Secret Manager, Vertex AI. Azure: Container Apps, Key Vault, Azure OpenAI vision. All: isolated browser profiles per task, egress allowlist proxy, no credential material in prompts/logs.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Model seeing passwords/OTP seeds; submitting with wrong customer data because form pre-fill from previous session persisted; CAPTCHA solving against site policy (route to human instead); silent site change shifting a dropdown default; retrying a submit that actually succeeded (duplicate claim); screenshots containing PII retained without policy.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Site redesign breaks 6 playbooks overnight.** Smoke tests detect, affected workflows pause to human queue, recovery agent re-grounds selectors, reviewed updates redeploy; SLA communication uses queue depth.
+**Q: MFA push required per login.** Session persistence with secure profile storage, login batching; where policy forbids automation, human completes MFA then agent continues.
+**Q: Agent filled correct data but wrong customer record.** Pre-submit verification step compares record identifiers against task payload; mismatch blocks approval.
+**Q: Counterparty bans automation in ToS.** Workflow removed from agent scope, API/partner route pursued; legal review is part of onboarding each site.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Playbook exhibit: an insurer status-check workflow runs 22 verified steps in 38 seconds; when the portal adds a cookie banner, recovery dismisses it, completes the task, and proposes a playbook patch inserting a banner-dismiss step. An ops engineer approves the patch in two minutes, and the next thousand runs take the fast path again.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: reliability compounding maths, playbook+recovery hybrid, approval tiers, credential isolation, failure taxonomy. Weak: screenshot-clicking agent demo. Closing: "Thirty-five steps at 98% each is a coin flip, so we run verified playbooks first and use the model to recover when pages change — with humans approving irreversible submits and credentials never entering the prompt. That turns eleven-minute manual tasks into 45-second, auditable ones at under a dollar each."

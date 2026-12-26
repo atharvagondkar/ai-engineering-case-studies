@@ -73,73 +73,66 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="travel-agent-that-books-flights-and-hotels-end-to-end">Travel Agent That Books Flights and Hotels End-to-End</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Travel Agent That Books Flights and Hotels End-to-End</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Build an agent that takes "Delhi to Singapore next Friday, morning flight, hotel near Marina Bay under ₹12k/night, back Sunday" and completes booking: search, compare, hold, pay, ticket, calendar invite, and handle changes. Constraints: real money (avg basket ₹45k), prices/fares expire in minutes, payment via tokenised card with user confirmation, airline/hotel APIs are flaky and rate-limited, refunds/changes follow fare rules the agent must not misstate.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Consumer or corporate? Consumer with saved traveller profiles and payment token; corporate policy adds approval flows.</li>
+<li>Autonomy limit? Agent may search/hold freely; payment requires explicit confirmation showing total price. No silent purchase.</li>
+<li>Inventory source? Aggregator APIs (flight GDS/NDC, hotel wholesalers) — no scraping airline sites.</li>
+<li>Failure tolerance? Partial booking (flight yes, hotel no) must be recoverable, never double-charged.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>State machine, not free-form chat:</strong> Slots (route, dates, travellers, budget, preferences) extracted into a typed trip object; missing/ambiguous slots clarified. Planner decomposes into search tasks; deterministic services execute them; the LLM ranks/explains options and converses, but booking steps are code with idempotency keys.</p>
+<p><strong>Search:</strong> Parallel flight + hotel search with caching (fare cache TTL 5 min, clearly labelled "price checked at HH:MM"). Ranking: total trip cost (fare + baggage + seat + hotel taxes/fees), duration, stops, arrival time vs preference, cancellation terms — scored transparently, top 3 presented with trade-offs ("₹3,200 cheaper but lands 01:40").</p>
+<p><strong>Booking saga:</strong> Hold fare (where supported) → re-price check (if fare moved &gt;2%, re-confirm) → payment authorisation → ticket issue → hotel reservation → confirmations + calendar + wallet passes. Each step idempotent and compensatable: if hotel fails after flight ticketed, offer alternatives or refund per fare rules; saga log persisted so a crashed session resumes, never rebooks.</p>
+<p><strong>Post-booking:</strong> Price-drop and schedule-change monitoring, disruption rebooking proposals (human confirms), expense receipts, change/cancel flows that quote exact penalties from fare rules API before acting.</p>
+<p><strong>Trust layer:</strong> Every price shown is the payable total; agent never invents baggage/refund rules — fields come from API payloads, missing fields shown as "not specified by airline".</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Trip request -&gt; typed slots -&gt; clarify missing
+      -&gt; parallel flight+hotel search -&gt; total-cost ranking
+      -&gt; user confirms payable total
+      -&gt; saga: hold -&gt; re-price -&gt; pay -&gt; ticket -&gt; hotel
+                | fail at any step
+                v
+         compensate / alternative / refund per fare rules
+      -&gt; calendar + disruption monitoring</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Search cost</td><td>Flight API $0.01–0.05/search × ~6 searches/trip + hotel similar</td><td>~$0.30/trip in API fees</td></tr>
+<tr><td>LLM cost</td><td>~15 turns × 4k tok avg, mid model, prompt-cached</td><td>~$0.09/trip</td></tr>
+<tr><td>Conversion</td><td>Hypothetical: 100k trip requests/mo, 18% book</td><td>18k bookings × ₹45k = ₹81cr GMV/mo</td></tr>
+<tr><td>Unit economics</td><td>Commission 4% avg = ₹1,800/booking vs cost ~₹35</td><td>Healthy if support contacts &lt;0.3/booking</td></tr>
+<tr><td>Fare expiry risk</td><td>Median search→pay 9 min; fare change rate ~7%</td><td>Re-price gate prevents most payment failures</td></tr>
+<tr><td>Latency</td><td>Parallel search p95 4s; booking saga 20–60s with progress UI</td><td>Streaming status, never a silent spinner</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Eval: 500 scripted trip scenarios against sandbox APIs (slot extraction accuracy, ranking sanity, saga recovery under injected failures — kill payment step, expire fare mid-flow, hotel sold out after flight). Live guardrails: double-charge rate = 0 tolerance, booking success ≥98% after payment authorisation, support contact rate, refund-quote accuracy audited weekly.</p>
+<h2 id="decision">Decision</h2>
+<p>Typed trip state + deterministic booking saga + LLM for conversation/ranking, payment only after explicit total-price confirmation. Quantified: ~₹35 cost per booked trip against ~₹1,800 commission, with the re-price gate and idempotent saga removing the two catastrophic failure modes (wrong price, double charge).</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Chatbot that deep-links to checkout:</strong> safe and fast to ship, conversion leaks at handoff, no disruption handling. Wins for an MVP or affiliate model.</li>
+<li><strong>Fully autonomous booking incl. payment:</strong> removes confirmation friction, but one wrong-date ticket (₹45k, non-refundable) destroys trust and creates chargebacks. Wins only for repeat identical trips with pre-authorised budgets (corporate shuttle routes).</li>
+<li><strong>Human travel desk + AI search:</strong> best for complex multi-city/group; unit cost ₹800+/trip caps scale.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× bookings: direct NDC/airline connections to cut aggregator fees, fare-cache infrastructure, multi-currency, supplier failover when an API degrades. 100×: this is a travel platform — negotiated inventory, loyalty integration, disruption operations centre, fraud/chargeback systems; LLM cost becomes rounding error next to payments risk.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Step Functions for the booking saga, DynamoDB trip state, Lambda search fan-out, Bedrock, PCI scope avoided via payment provider tokenisation. GCP: Workflows, Firestore, Cloud Run, Vertex AI. Azure: Durable Functions, Cosmos DB, Azure OpenAI. All: secrets per supplier in KMS, webhook receivers for schedule changes, region pinning for payment data.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0007-ask-questions-over-10-000-spreadsheets-and-tables.html'>&larr; Ask Questions Over 10,000 Spreadsheets and Tables</a><a class='next' href='0009-autonomous-coding-agent-for-bug-fixes-swe-agent.html'>Autonomous Coding Agent for Bug Fixes (SWE Agent) &rarr;</a></nav>
+<p>Quoting base fare without taxes/baggage; timezone/date errors on red-eyes ("Friday 00:30" is Thursday night); name mismatch with passport (middle names, transliteration); assuming refundability; retrying a payment without idempotency; hotel "near" judged by straight-line distance across a river; agent promising compensation it cannot grant.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: Fare jumps ₹6,000 at payment.</strong> Stop, show old vs new with alternatives, require fresh confirmation; never absorb silently or proceed.</p>
+<p><strong>Q: Flight cancelled day of travel.</strong> Monitor webhook → propose rebookings ranked by arrival time, one-tap confirm, hotel date-shift handled in same flow.</p>
+<p><strong>Q: User's card is declined after fare hold.</strong> Hold timer shown, alternate payment prompted, saga resumes without re-search while hold valid.</p>
+<p><strong>Q: Traveller name typo discovered post-ticketing.</strong> Agent checks airline name-correction policy via API/rules, quotes fee, executes only with confirmation.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Ranking exhibit: three Singapore options are shown as total trip cost, not fare alone — ₹38,400 landing 08:10 with 20kg baggage, ₹35,900 landing 01:40 without baggage, and ₹41,200 refundable landing 11:30. The agent states why the middle option is cheapest and what it sacrifices, so the traveller chooses with eyes open rather than discovering baggage fees at checkout.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: saga/idempotency, re-price gate, total-price transparency, failure injection eval, confirmation before money moves. Weak: LLM calling booking APIs free-form. Closing: "The model converses and ranks; code books. A typed trip object, parallel search with honest total prices, a re-price check before payment, and an idempotent saga that can resume or compensate at any step. That keeps cost near ₹35 per booking while making double charges and wrong-price tickets structurally impossible, not just unlikely."</p></article><nav class='pager'><a href='0007-ask-questions-over-10-000-spreadsheets-and-tables.html'>&larr; Ask Questions Over 10,000 Spreadsheets and Tables</a><a class='next' href='0009-autonomous-coding-agent-for-bug-fixes-swe-agent.html'>Autonomous Coding Agent for Bug Fixes (SWE Agent) &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

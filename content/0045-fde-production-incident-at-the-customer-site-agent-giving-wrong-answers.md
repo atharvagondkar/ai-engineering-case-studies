@@ -5,81 +5,113 @@ order: 45
 ---
 # FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.
 
+## Prompt, objective, constraints
 
-## Prompt
+Three weeks after launch, the customer's support lead escalates: the agent you deployed is **giving wrong delivery-date answers** — screenshots attached, two enterprise clients affected, sponsor asking "can we trust this thing?" You are the FDE on site. Traffic 25k conversations/day. Objective: contain, scope, fix, and restore trust with evidence — in the customer's building, under their incident process, without defensiveness. Constraints: customer owns the data and the customer relationship; your vendor's reputation and renewal are on the line; root cause unknown at escalation time.
 
-You are the AI engineering lead facing this situation: **FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (answers I would proceed on)
 
-## Clarifying questions to ask first
-
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+- When did it start? *Check release/index/data changes in last 72h; assume a data pipeline change is suspect until cleared.*
+- Scope: which intents/clients? *Delivery-date intent; enterprise segment over-represented in screenshots.*
+- Can we safe-mode that intent immediately? *Yes — flag exists from launch runbook.*
+- Who communicates to affected clients? *Customer's account team, with our technical input; we do not contact their clients directly.*
 
 ## Structure
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+Contain by intent, scope from logs, root-cause across data/model/prompt/tool layers, fix with eval proof, communicate on a cadence the sponsor sets. Presence matters: be in the room, bring numbers, never blame the customer's data in the first meeting even if it is the customer's data.
 
-## Model solution outline
+## Diagram
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+```text
+Escalation -> safe-mode delivery-date intent (T+30m)
+      -> reproduce + pull logs (release/records/tools)
+      -> scope: sample 400 -> ~1,450 affected
+      -> root cause: ERP timezone shift (+5:30)
+      -> fix: tz-normalise + contract test + drift monitor
+      -> replay affected -> correction list
+      -> eval + shadow + canary re-enable, daily reports
+```
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Quantified model solution
 
-## Alternate solutions
+### Timeline (first 24 hours)
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+| Time | Action |
+|---|---|
+| T+0–30m | Acknowledge in customer's incident channel; declare severity with their IC; safe-mode delivery-date intent (template + human handoff) |
+| T+30–90m | Reproduce from screenshots; pull logs: release ID, retrieved records, tool calls for affected conversations |
+| T+2h | Scope estimate to sponsor: affected conversations, clients, time window |
+| T+4h | Root-cause hypothesis with evidence; fix candidate in staging |
+| T+8h | Fix validated on eval + replay of affected conversations; staged re-enable plan |
+| T+24h | Written incident summary: impact, cause, fix, prevention, monitoring added |
+
+### Scoping maths (hypothetical)
+
+```
+Delivery-date intent share        16% of 25k/day = 4,000/day
+Suspect window (pipeline change)  38 hours -> ~6,300 conversations
+Sample 400, human-judge wrong date rate 23% (CI ±4pt)
+Estimated affected                ~1,450 conversations, ~210 enterprise
+Root cause found: ERP export timezone shift (+5:30) after customer
+  pipeline change -> dates computed off by one day for orders after
+  18:30 UTC; agent faithfully reported wrong source data
+```
+
+The agent was "wrong" because its source data shifted — but from the customer's seat, our system gave wrong answers. Fix stack: (1) timezone-normalise ERP timestamps at ingestion with explicit offset handling + contract test on export schema; (2) sanity verifier: delivery dates in the past or >60 days out trigger human handoff; (3) data-drift monitor: distribution of computed delivery offsets alerts on shift >2h; (4) replay affected conversations through fixed pipeline to generate correction list for account teams.
+
+Re-enable: eval set augmented with timezone-boundary cases (150), pass ≥98% on delivery intent, shadow 12h, canary 10% with wrong-answer sampling, then full. Sponsor receives daily quality report for 2 weeks post-incident.
+
+Trust repair specifics: joint incident summary co-signed, prevention actions with owners/dates (ours and theirs, framed as system improvements), office hours with support leads, and a blameless review where the timezone contract test is presented as a shared gap: their pipeline changed, our ingestion trusted it silently.
+
+**Recommendation:** safe-mode fast, scope with sampling, fix data contract + verifier + drift monitor, re-enable against eval, over-communicate for two weeks.
+
+## Two alternates, when each wins
+
+- **Full agent shutdown until root cause proven.** Wins if wrong answers span intents or harm is severe (financial/safety). Loses here: localised intent, safe-mode contains it, shutdown punishes 84% healthy traffic and signals panic.
+- **Quiet fix without incident process.** Wins never when enterprise clients already have screenshots; discovery converts a data bug into a trust breach.
 
 ## Scaling
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+At larger deployments the FDE cannot manually sample: automated wrong-answer detection (verifiers, judge sampling), per-intent quality SLOs with paging, and data-contract tests on every customer feed become standard. Incident playbooks per customer (contacts, safe-mode flags, comms templates) are prepared at launch, not improvised.
 
 ## Deployment — AWS / Google Cloud / Azure
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+| Capability | AWS | Google Cloud | Azure |
+|---|---|---|---|
+| Safe-mode flags | AppConfig | Remote Config | App Configuration |
+| Log scoping | Athena/BigQuery-class analytics | BigQuery | Log Analytics |
+| Data pipeline tests | Glue Data Quality / custom | Dataplex/data quality | Purview/data quality |
+| Alerting | CloudWatch → PagerDuty | Cloud Monitoring | Azure Monitor |
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Mechanics are commodity; pre-agreed incident roles and log access in the customer environment are the enablers.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+- Defending the model ("the agent was correct given data") before containing harm.
+- Scoping from screenshots instead of log sampling; enterprise anecdotes skew estimates.
+- Fixing the timezone bug without a contract test; the next export change re-breaks it.
+- Re-enabling on a spot check instead of eval + shadow + canary.
+- Vendor-side comms to customer's clients; account team owns that relationship.
+- Incident summary that assigns blame; co-signed system improvements only.
 
-## Follow-up questions
+## Follow-ups, with answers
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Sponsor demands shutdown?** Present containment evidence and healthy-intent metrics; offer enhanced monitoring + daily reports; if they still insist, comply gracefully with a re-enable plan — their system, their call.
+**Root cause is entirely customer's pipeline?** Still our incident to help fix; prevention framed jointly; contract test protects both sides.
+**Affected enterprise client demands explanation?** Support account team with timeline, affected orders list, correction confirmation; FDE available for technical session.
+**Wrong answers found in another intent during scoping?** Widen safe-mode, re-scope, update sponsor same day — no surprises later.
+**Renewal conversation next month?** Incident handled transparently with prevention evidence usually strengthens it; bring quality trend since fix.
 
 ## Rubric
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+- Containment by intent within 30 minutes — 20 pts
+- Log-based scoping with sampling and client impact list — 25 pts
+- Root cause to data contract, fix + verifier + drift monitor — 25 pts
+- Eval-gated re-enable — 15 pts
+- Trust repair: cadence, co-signed summary, no blame — 15 pts
 
-## 60-90 second closing
+## 60–90 second closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+"Escalation at T-zero, delivery-date intent in safe-mode within thirty minutes, healthy traffic untouched. Log scoping: about 6,300 conversations in the suspect window, 23% wrong in sampled answers, roughly 1,450 affected including 210 enterprise. Root cause was a timezone shift in the ERP export — the agent reported shifted source data faithfully, which is still our problem to fix. We normalise timestamps at ingestion, add a contract test on the export, a sanity verifier on implausible dates, and a drift monitor. Re-enable is eval-gated with timezone-boundary cases, and the sponsor gets daily quality reports for two weeks."

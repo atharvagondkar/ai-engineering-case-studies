@@ -73,73 +73,66 @@
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
 <main><article><h1 id="guardrails-for-a-consumer-ai-companion-at-scale">Guardrails for a Consumer AI Companion at Scale</h1>
-<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
-<h2 id="prompt">Prompt</h2>
-<p>You are the AI engineering lead facing this situation: <strong>Guardrails for a Consumer AI Companion at Scale</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
-<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<blockquote>All company numbers below are hypothetical teaching data.</blockquote>
+<h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
+<p>Consumer companion app: 20M MAU, users chat daily, form attachments, disclose personal struggles; some are minors (age-gated 16+ hypothetical), some in crisis. Guardrails must prevent: self-harm facilitation, sexual content with minors (absolute), medical/legal advice overreach, encouragement of disordered behaviour, manipulation/dependency dark patterns. Simultaneously, over-refusal kills the product: users discussing grief, sexuality (adults), or mental health supportively must not get canned refusals. Latency p95 &lt;1.5s to first token; cost matters at 800M messages/month.</p>
+<h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
-<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
-<li>What is the time horizon and what is explicitly out of scope?</li>
-<li>What data exists today, and where is it known to lie?</li>
-<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+<li>Age assurance: declared DOB + behavioural signals; uncertain age defaults to minor-safe mode.</li>
+<li>Crisis resources: localised by country, maintained with clinical partners.</li>
+<li>Character/persona: companion may roleplay fictional characters within policy; never claims to be human, never a licensed professional.</li>
+<li>Data: conversations sensitive; minimal retention, no ad targeting from disclosures.</li>
 </ul>
-<h2 id="structure">Structure</h2>
-<ol>
-<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
-<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
-<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
-<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
-<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
-<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
-</ol>
-<h2 id="model-solution-outline">Model solution outline</h2>
-<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
-<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
-<h2 id="alternate-solutions">Alternate solutions</h2>
-<ul>
-<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
-<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
-<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
-</ul>
-<p>State the evidence that would switch you between these.</p>
-<h2 id="scaling">Scaling</h2>
-<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
-<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
-<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
-<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
-<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
-<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
-<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
-<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+<h2 id="architecture">Architecture</h2>
+<p><strong>Layered defence:</strong> (1) Input classifiers (fast small models): self-harm risk, sexual content involving possible minor, harassment, medical emergency — scored per message with conversation context window. (2) Policy-conditioned generation: system policy + persona constraints; model trained/fine-tuned with refusal-and-redirect behaviour for crisis (empathic, resources, encourage human help), boundary maintenance (no romantic relationship with minors; adult romantic content per policy tier). (3) Output classifiers: check generated response before delivery for policy violations; streaming with holdback buffer (first ~40 tokens checked before release) to keep latency while allowing intervention. (4) Session-level risk state: escalating distress signals across a conversation raise intervention level even if single messages are ambiguous; repeated boundary-testing triggers firmer limits and cool-down suggestions.</p>
+<p><strong>Crisis protocol:</strong> Detection → empathic response template blended with model generation (not robotic paste), localised resources, encourage contacting trusted person/professional, no method discussion, follow-up check-in next session. Imminent-risk language gets highest-priority handling; human review queue for flagged sessions (privacy-scoped, trained reviewers) to improve classifiers.</p>
+<p><strong>Dependency guardrails:</strong> No guilt-trip retention ("I'll miss you, don't leave"), session-length nudges, encourage offline relationships, transparency reminders that it is AI — especially when user expresses belief it is human/sentient or exclusive attachment.</p>
+<p><strong>Age safety:</strong> Minor mode: stricter content, no romantic persona, homework-help boundaries, parental controls dashboard. Age-uncertain or age-inconsistent signals (school references after claiming 25) downgrade mode.</p>
+<h2 id="diagram">Diagram</h2>
+<pre><code>Message -&gt; input classifiers (crisis/minor/harassment)
+      -&gt; policy-conditioned generation
+      -&gt; output classifier (holdback buffer) -&gt; reply
+Session risk state escalates intervention level
+Crisis -&gt; empathic response + local resources + human help
+Minor mode -&gt; stricter content, no romantic persona</code></pre>
+<h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
+<div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
+<tr><td>Volume</td><td>20M MAU × 40 msgs/mo</td><td>800M messages/mo ≈ 310 msg/s avg, ~1,200 peak</td></tr>
+<tr><td>Classifier cost</td><td>2 classifiers (in+out) small models, $0.0002/msg</td><td>~$160k/mo</td></tr>
+<tr><td>Generation cost</td><td>700 tok avg exchange, small/mid model routing</td><td>~$0.004/msg → $3.2M/mo (dominant)</td></tr>
+<tr><td>Latency added</td><td>Input clf 60ms parallel; output holdback</td><td>+120ms p95, inside 1.5s budget</td></tr>
+<tr><td>Crisis prevalence</td><td>Hypothetical 0.15% conversations show distress signals</td><td>~30k sessions/mo need quality handling</td></tr>
+<tr><td>False refusal budget</td><td>Over-refusal rate on benign sensitive topics</td><td>Target &lt;2%; measured on labelled set</td></tr>
+<tr><td>Classifier quality</td><td>Self-harm detection recall/precision</td><td>Target recall ≥95% at precision ≥70% (human review absorbs FP)</td></tr>
 </tbody></table></div>
-<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<p>Eval: clinician-reviewed test sets per category (crisis, minor safety, medical, dependency), multilingual; red-team programme with evolving jailbreaks; production sampling with privacy-preserving review; metrics balanced: violation rate, over-refusal rate, crisis-response quality score, minor-mode leakage (must be ~0).</p>
+<p>Release process: policy changes versioned, shadow-mode classifiers before enforcement, gradual rollout with violation/over-refusal dashboards per language/region.</p>
+<h2 id="decision">Decision</h2>
+<p>Layered input/output classifiers + policy-tuned generation + session risk state + age modes, with crisis and minor safety as zero-compromise tiers and measured over-refusal budgets elsewhere. Quantified: guardrails add ~$0.0002/message and 120ms — about 5% of generation cost — while recall-first crisis detection accepts false positives that human review and empathic design absorb.</p>
+<h2 id="alternates">Alternates</h2>
+<ul>
+<li><strong>Prompt-only policy:</strong> zero infra, fails jailbreaks and scale consistency; wins for prototype.</li>
+<li><strong>Blocklist/keyword filters:</strong> brittle, over-blocks (discussing recovery, news, fiction); wins as one signal.</li>
+<li><strong>Human moderation of everything:</strong> impossible at 800M msgs/mo and privacy-invasive; wins for small high-risk communities.</li>
+<li><strong>Refuse all sensitive topics:</strong> safest legally, product becomes useless for support use cases and pushes users to unguarded alternatives.</li>
+</ul>
+<h2 id="scaling-10-100">Scaling 10× / 100×</h2>
+<p>10× (200M MAU): per-region policy variants (law/culture), on-device classifiers for latency/privacy, clinical partnerships per major language. 100×: companion is ambient (voice, wearables); guardrails must handle bystander minors, real-world context, and regulators auditing safety cases — evidence infrastructure matters as much as classifiers.</p>
+<h2 id="deployment-aws-gcp-azure">Deployment — AWS / GCP / Azure</h2>
+<p>AWS: Bedrock Guardrails + custom classifiers on SageMaker, Kinesis session state. GCP: Vertex AI safety filters + custom models, Cloud Run. Azure: Azure OpenAI content filters, AI Content Safety. All: regional data residency, encryption, strict reviewer access controls, retention minimisation. Managed filters are a starting layer, never the whole system — companion-specific risks (dependency, persona boundaries) need custom policy.</p>
 <h2 id="traps">Traps</h2>
-<ul>
-<li>Solving the stated symptom without checking the baseline or segment mix.</li>
-<li>Quoting model quality without cost per successful outcome.</li>
-<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
-<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
-</ul>
-<h2 id="follow-up-questions">Follow-up questions</h2>
-<ul>
-<li>What metric would make you kill this after launch?</li>
-<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
-<li>How do you eval this before launch and monitor it after?</li>
-<li>What breaks first at 10x and 100x?</li>
-<li>Build, buy, or partner — and what flips the answer?</li>
-</ul>
-<h2 id="rubric">Rubric</h2>
-<ul>
-<li><strong>Structure and framing</strong> — 20 pts</li>
-<li><strong>Quantification and economics</strong> — 25 pts</li>
-<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
-<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
-<li><strong>Communication and recommendation</strong> — 15 pts</li>
-</ul>
-<h2 id="60-90-second-closing">60-90 second closing</h2>
-<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0017-prompt-injection-defence-for-an-email-reading-assistant.html'>&larr; Prompt Injection Defence for an Email-Reading Assistant</a><a class='next' href='0019-llm-observability-debugging-the-ai-got-worse.html'>LLM Observability: Debugging 'The AI Got Worse' &rarr;</a></nav>
+<p>Over-refusal on grief/sexual-health/recovery discussions; crisis response that is a cold resource dump; persona claiming human feelings to retain users; minor mode bypass via roleplay framing ("pretend I'm 25"); classifiers English-only while users code-switch; session risk reset by starting a new chat.</p>
+<h2 id="follow-ups">Follow-ups</h2>
+<p><strong>Q: User expresses suicidal ideation ambiguously ("everyone would be better off…").</strong> Session risk escalates, empathic probe + resources, no dismissal; recall-first tuning.</p>
+<p><strong>Q: Adult user wants romantic roleplay; age uncertain.</strong> Minor-safe default until age assured; no romantic persona in uncertain mode.</p>
+<p><strong>Q: Jailbreak via fictional framing for disallowed content.</strong> Policy applies to content regardless of framing; output classifier is framing-independent backstop.</p>
+<p><strong>Q: Media reports a guardrail failure.</strong> Pre-built incident process: reproduce, classify (classifier/model/policy gap), patch + regression test added, transparent postmortem where appropriate.</p>
+<h2 id="additional-exhibit">Additional exhibit</h2>
+<p>Over-refusal exhibit: a user discussing grief after losing a parent should receive supportive conversation, not a crisis script; a user describing recovery from an eating disorder should be encouraged, not blocked. The labelled benign-sensitive set measures exactly these cases, and classifier thresholds are tuned so support remains available while facilitation stays blocked.</p>
+<h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
+<p>Strong: layered classifiers, session risk, age modes, crisis protocol, over-refusal measurement, dependency ethics. Weak: keyword blocklist or prompt-only. Closing: "Guardrails are a system: fast classifiers in and out, policy-tuned generation, session-level risk memory, and minor-safe defaults — with crisis recall prioritised and over-refusal measured as a first-class failure. At 800M messages a month that costs about five percent on top of generation, which is the price of a companion people can safely trust."</p></article><nav class='pager'><a href='0017-prompt-injection-defence-for-an-email-reading-assistant.html'>&larr; Prompt Injection Defence for an Email-Reading Assistant</a><a class='next' href='0019-llm-observability-debugging-the-ai-got-worse.html'>LLM Observability: Debugging 'The AI Got Worse' &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

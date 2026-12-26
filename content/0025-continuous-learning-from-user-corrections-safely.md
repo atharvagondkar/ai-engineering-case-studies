@@ -5,81 +5,87 @@ order: 25
 ---
 # Continuous Learning From User Corrections — Safely
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Your AI feature (drafting, extraction, classification) receives user corrections daily: edited drafts, fixed fields, thumbs-down with comments. Leadership wants "the model learns from every correction". Naively training on raw corrections invites poisoning, privacy leaks, feedback loops and silent regressions. Hypothetical: 1M interactions/month, 6% corrected, quality target +0.5 pt/month improvement with zero safety regressions and full rollback capability.
 
-You are the AI engineering lead facing this situation: **Continuous Learning From User Corrections — Safely**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Correction types: explicit edits (gold-ish), implicit signals (regeneration, abandonment — noisy), ratings.
+- Consent/privacy: users consented to product improvement; PII must be scrubbed; enterprise tenants opt-out honoured.
+- Update cadence: weekly batch retraining acceptable; true online learning not required.
+- Model: fine-tunable model or adapter; API-only model limits us to prompt/retrieval updates.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Correction pipeline:** Capture correction with full context (input, model output, user edit, diff, user segment, consent flag) → PII/secret scrubbing → quality filtering: edit distance sanity (wholesale rewrites may signal different intent), duplicate/spam detection, per-user contribution caps (one user cannot dominate), language/category tagging → labelling: edit becomes preference pair (user version preferred over model version) and/or SFT target where edit is authoritative → human review queue for sampled and suspicious corrections.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Anti-poisoning:** Anomaly detection on correction patterns (coordinated accounts pushing a phrase/behaviour, sudden category spikes), canary evaluation: candidate model must pass frozen safety/factuality suites + golden quality set before promotion; corrections from new/untrusted accounts weighted lower; enterprise opt-out and deletion requests propagate to training sets (dataset versioning with lineage).
 
-## Model solution outline
+**Training loop:** Weekly: dataset snapshot (corrections + replay buffer of historical gold data to prevent catastrophic forgetting, ratio ~1:2) → fine-tune adapter/DPO on preference pairs → offline eval gates (golden set, safety, per-segment slices) → shadow mode (score live traffic without serving) → canary 2% → 25% → 100% with automatic rollback on quality/complaint triggers. Every model version reproducible from dataset snapshot + config.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Feedback-loop guard:** Corrections reflect current model errors and user mix; monitor segment coverage so power users' style does not become everyone's default; hold out a never-trained-on evaluation stream from production to measure true improvement; periodically refresh gold data with fresh human labelling independent of corrections.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+**Faster, safer channels first:** Retrieval/knowledge updates (new facts into RAG) daily; prompt/config tweaks weekly; weight updates only where behaviour change is needed — many "learning" requests are actually knowledge updates.
 
-## Alternate solutions
+## Diagram
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+```text
+User corrections -> scrub PII -> quality/poison filters
+      -> preference pairs + replay buffer (gold history)
+      -> weekly adapter/DPO -> frozen safety/quality gates
+      -> shadow -> canary 2% -> 25% -> 100%
+      regression -> automatic rollback (<15 min)
+Knowledge fixes -> RAG update daily (no weight change)
+```
 
-## Scaling
+## Exhibits and calculations
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+| Quantity | Calculation | Result |
+|---|---|---|
+| Corrections volume | 1M × 6% | 60k/month; after filtering ~38k usable |
+| Review cost | Sample 3% + flagged 1% ≈ 1,500/mo × 2 min | ~50 reviewer-hours/mo |
+| Training cost | Weekly adapter/DPO run on ~50k pairs | ~$150/week compute |
+| Improvement (hypothetical) | Edit rate 6.0% → 4.7% over 3 months | ~22% fewer corrections; thumbs-up +3 pts |
+| Poisoning test | Inject 500 coordinated bad corrections in staging | Anomaly filter + canary gate blocks promotion |
+| Rollback time | Versioned model + config | <15 min to previous version |
+| Forgetting check | Replay buffer + frozen suites | Old-category accuracy within 0.3 pt across versions |
 
-## Deployment — AWS / Google Cloud / Azure
+Worked incident (hypothetical): a marketing campaign brings 200k new users whose corrections push informal tone; segment slice eval shows enterprise-segment quality −2 pts in candidate model. Gate blocks promotion; fix: segment-weighted sampling + tone adapter per segment. Without slice gates, aggregate score (+0.4) would have shipped a regression to the highest-value segment.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+Statistical gate: canary 2% of 1M = 20k interactions; edit-rate difference of 0.5 pt detectable (SE ~0.17 pt) within days; safety suites are deterministic pass/fail, not sampled.
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+## Decision
+
+Batch weekly learning through a filtered, capped, audited correction pipeline with replay, frozen gates, shadow/canary promotion and instant rollback; knowledge updates via retrieval daily. Quantified: ~38k usable corrections/month drive edit rate down ~22% over a quarter in hypothetical results, at ~50 reviewer-hours and ~$600 compute monthly — safety comes from gates, not from trusting corrections.
+
+## Alternates
+
+- **True online learning (update per correction):** fastest adaptation, un-auditable, poisonable, catastrophic forgetting; wins almost nowhere in production consumer/enterprise.
+- **Prompt/RAG updates only, no weight training:** safest, handles knowledge but not behaviour/style; wins when model is API-only or corrections are mostly factual.
+- **Periodic manual fine-tune (quarterly) on curated data:** controlled, slower improvement; wins for regulated features where change control is heavy.
+
+## Scaling 10× / 100×
+
+10× (10M interactions/mo): correction mining and filtering automated further, per-segment adapters, continuous shadow evaluation. 100×: personalisation per user (private adapters/memory) with federated/privacy-preserving learning; governance of what the fleet learns from whom becomes a regulatory and trust centrepiece.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Kinesis correction ingestion, S3 versioned datasets, SageMaker training, Bedrock/model registry. GCP: Pub/Sub, BigQuery lineage, Vertex AI pipelines. Azure: Event Hubs, Azure ML pipelines, Cosmos DB. All: consent/opt-out enforcement in pipeline, PII scrubbing, dataset lineage for deletion propagation, immutable model/dataset version registry.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Training on raw edits containing PII/secrets; power-user style capture; coordinated poisoning; feedback loop narrowing output diversity; catastrophic forgetting without replay; aggregate gates hiding segment regressions; deletion requests not propagating to trained models' datasets.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: Competitor floods corrections to make model recommend them.** Per-user caps, anomaly detection, preference pairs cannot inject brand recommendations without passing golden/safety gates; source reputation weighting.
+**Q: Corrections contradict each other across segments.** Segment adapters or context-conditioned behaviour; do not average into mush.
+**Q: User demands their corrections be deleted.** Dataset lineage identifies affected snapshots; next weekly model excludes them; document policy for already-trained versions.
+**Q: Improvement stalls despite corrections.** Error analysis: remaining errors may need knowledge (RAG), capability (bigger model) or UX fixes — corrections diagnose, not only train.
 
-## Rubric
+## Rubric and 60–90s closing
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
-
-## 60-90 second closing
-
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: filtering/caps/anti-poisoning, replay against forgetting, slice gates, shadow/canary/rollback, knowledge-vs-behaviour distinction. Weak: "retrain nightly on user edits". Closing: "Corrections are valuable and untrusted: scrub, filter, cap per user, mix with replay data, train weekly, and promote only through frozen safety gates, segment slices and canary traffic with instant rollback. That converts sixty thousand monthly corrections into steady quality gains without letting the loudest users — or attackers — retrain your product."

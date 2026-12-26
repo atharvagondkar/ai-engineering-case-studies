@@ -5,81 +5,90 @@ order: 18
 ---
 # Guardrails for a Consumer AI Companion at Scale
 
-> Company numbers are hypothetical teaching data, not internal or leaked figures.
+> All company numbers below are hypothetical teaching data.
 
+## Prompt, objective, constraints
 
-## Prompt
+Consumer companion app: 20M MAU, users chat daily, form attachments, disclose personal struggles; some are minors (age-gated 16+ hypothetical), some in crisis. Guardrails must prevent: self-harm facilitation, sexual content with minors (absolute), medical/legal advice overreach, encouragement of disordered behaviour, manipulation/dependency dark patterns. Simultaneously, over-refusal kills the product: users discussing grief, sexuality (adults), or mental health supportively must not get canned refusals. Latency p95 <1.5s to first token; cost matters at 800M messages/month.
 
-You are the AI engineering lead facing this situation: **Guardrails for a Consumer AI Companion at Scale**. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.
+## Clarifying questions (with assumed answers)
 
-## Clarifying questions to ask first
+- Age assurance: declared DOB + behavioural signals; uncertain age defaults to minor-safe mode.
+- Crisis resources: localised by country, maintained with clinical partners.
+- Character/persona: companion may roleplay fictional characters within policy; never claims to be human, never a licensed professional.
+- Data: conversations sensitive; minimal retention, no ad targeting from disclosures.
 
-- Who is affected, how many, and what does success look like in one metric plus one guardrail?
-- What is the time horizon and what is explicitly out of scope?
-- What data exists today, and where is it known to lie?
-- What constraints are hard: budget, latency, regulation, team size, existing contracts?
+## Architecture
 
-## Structure
+**Layered defence:** (1) Input classifiers (fast small models): self-harm risk, sexual content involving possible minor, harassment, medical emergency — scored per message with conversation context window. (2) Policy-conditioned generation: system policy + persona constraints; model trained/fine-tuned with refusal-and-redirect behaviour for crisis (empathic, resources, encourage human help), boundary maintenance (no romantic relationship with minors; adult romantic content per policy tier). (3) Output classifiers: check generated response before delivery for policy violations; streaming with holdback buffer (first ~40 tokens checked before release) to keep latency while allowing intervention. (4) Session-level risk state: escalating distress signals across a conversation raise intervention level even if single messages are ambiguous; repeated boundary-testing triggers firmer limits and cool-down suggestions.
 
-1. **Frame** — restate the problem as an outcome gap with a measurable baseline.
-2. **Segment** — split users/requests by value and risk; the average hides the decision.
-3. **Options** — at least three: do nothing/minimal, the recommended path, and the aggressive path.
-4. **Economics** — cost per successful outcome, not cost per attempt; include human review and failure cost.
-5. **Risk and guardrails** — worst credible failure, detection, rollback, owner.
-6. **Rollout** — smallest measurable launch, eval gate, expansion criteria, kill criterion.
+**Crisis protocol:** Detection → empathic response template blended with model generation (not robotic paste), localised resources, encourage contacting trusted person/professional, no method discussion, follow-up check-in next session. Imminent-risk language gets highest-priority handling; human review queue for flagged sessions (privacy-scoped, trained reviewers) to improve classifiers.
 
-## Model solution outline
+**Dependency guardrails:** No guilt-trip retention ("I'll miss you, don't leave"), session-length nudges, encourage offline relationships, transparency reminders that it is AI — especially when user expresses belief it is human/sentient or exclusive attachment.
 
-Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.
+**Age safety:** Minor mode: stricter content, no romantic persona, homework-help boundaries, parental controls dashboard. Age-uncertain or age-inconsistent signals (school references after claiming 25) downgrade mode.
 
-Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.
+## Diagram
 
-## Alternate solutions
+```text
+Message -> input classifiers (crisis/minor/harassment)
+      -> policy-conditioned generation
+      -> output classifier (holdback buffer) -> reply
+Session risk state escalates intervention level
+Crisis -> empathic response + local resources + human help
+Minor mode -> stricter content, no romantic persona
+```
 
-- **Minimal / rules-first** — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.
-- **Platform / build-for-reuse** — wins when three or more teams share the problem; loses on time-to-first-value.
-- **Buy / partner** — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.
-State the evidence that would switch you between these.
+## Exhibits and calculations
 
-## Scaling
+| Quantity | Calculation | Result |
+|---|---|---|
+| Volume | 20M MAU × 40 msgs/mo | 800M messages/mo ≈ 310 msg/s avg, ~1,200 peak |
+| Classifier cost | 2 classifiers (in+out) small models, $0.0002/msg | ~$160k/mo |
+| Generation cost | 700 tok avg exchange, small/mid model routing | ~$0.004/msg → $3.2M/mo (dominant) |
+| Latency added | Input clf 60ms parallel; output holdback | +120ms p95, inside 1.5s budget |
+| Crisis prevalence | Hypothetical 0.15% conversations show distress signals | ~30k sessions/mo need quality handling |
+| False refusal budget | Over-refusal rate on benign sensitive topics | Target <2%; measured on labelled set |
+| Classifier quality | Self-harm detection recall/precision | Target recall ≥95% at precision ≥70% (human review absorbs FP) |
 
-At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.
+Eval: clinician-reviewed test sets per category (crisis, minor safety, medical, dependency), multilingual; red-team programme with evolving jailbreaks; production sampling with privacy-preserving review; metrics balanced: violation rate, over-refusal rate, crisis-response quality score, minor-mode leakage (must be ~0).
 
-## Deployment — AWS / Google Cloud / Azure
+Release process: policy changes versioned, shadow-mode classifiers before enforcement, gradual rollout with violation/over-refusal dashboards per language/region.
 
-| Layer | AWS | Google Cloud | Azure |
-| --- | --- | --- | --- |
-| Model serving | Bedrock / SageMaker | Vertex AI / Gemini Enterprise | Microsoft Foundry / Azure OpenAI |
-| Retrieval | OpenSearch / Kendra | Vertex AI Search | Azure AI Search |
-| Orchestration | Step Functions / Lambda | Cloud Run / Workflows | Container Apps / Functions |
-| Observability | CloudWatch / X-Ray | Cloud Monitoring / Trace | Azure Monitor / App Insights |
-| Identity & policy | IAM / SCPs | IAM / VPC-SC | Entra ID / Azure Policy |
+## Decision
 
-Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.
+Layered input/output classifiers + policy-tuned generation + session risk state + age modes, with crisis and minor safety as zero-compromise tiers and measured over-refusal budgets elsewhere. Quantified: guardrails add ~$0.0002/message and 120ms — about 5% of generation cost — while recall-first crisis detection accepts false positives that human review and empathic design absorb.
+
+## Alternates
+
+- **Prompt-only policy:** zero infra, fails jailbreaks and scale consistency; wins for prototype.
+- **Blocklist/keyword filters:** brittle, over-blocks (discussing recovery, news, fiction); wins as one signal.
+- **Human moderation of everything:** impossible at 800M msgs/mo and privacy-invasive; wins for small high-risk communities.
+- **Refuse all sensitive topics:** safest legally, product becomes useless for support use cases and pushes users to unguarded alternatives.
+
+## Scaling 10× / 100×
+
+10× (200M MAU): per-region policy variants (law/culture), on-device classifiers for latency/privacy, clinical partnerships per major language. 100×: companion is ambient (voice, wearables); guardrails must handle bystander minors, real-world context, and regulators auditing safety cases — evidence infrastructure matters as much as classifiers.
+
+## Deployment — AWS / GCP / Azure
+
+AWS: Bedrock Guardrails + custom classifiers on SageMaker, Kinesis session state. GCP: Vertex AI safety filters + custom models, Cloud Run. Azure: Azure OpenAI content filters, AI Content Safety. All: regional data residency, encryption, strict reviewer access controls, retention minimisation. Managed filters are a starting layer, never the whole system — companion-specific risks (dependency, persona boundaries) need custom policy.
 
 ## Traps
 
-- Solving the stated symptom without checking the baseline or segment mix.
-- Quoting model quality without cost per successful outcome.
-- No guardrail metric, no rollback, no owner for silent degradation.
-- Treating hypothetical numbers as facts instead of labelled assumptions.
+Over-refusal on grief/sexual-health/recovery discussions; crisis response that is a cold resource dump; persona claiming human feelings to retain users; minor mode bypass via roleplay framing ("pretend I'm 25"); classifiers English-only while users code-switch; session risk reset by starting a new chat.
 
-## Follow-up questions
+## Follow-ups
 
-- What metric would make you kill this after launch?
-- Where does a human stay in the loop, and what does that cost at 10x?
-- How do you eval this before launch and monitor it after?
-- What breaks first at 10x and 100x?
-- Build, buy, or partner — and what flips the answer?
+**Q: User expresses suicidal ideation ambiguously ("everyone would be better off…").** Session risk escalates, empathic probe + resources, no dismissal; recall-first tuning.
+**Q: Adult user wants romantic roleplay; age uncertain.** Minor-safe default until age assured; no romantic persona in uncertain mode.
+**Q: Jailbreak via fictional framing for disallowed content.** Policy applies to content regardless of framing; output classifier is framing-independent backstop.
+**Q: Media reports a guardrail failure.** Pre-built incident process: reproduce, classify (classifier/model/policy gap), patch + regression test added, transparent postmortem where appropriate.
 
-## Rubric
+## Additional exhibit
 
-- **Structure and framing** — 20 pts
-- **Quantification and economics** — 25 pts
-- **Solution depth and trade-offs** — 25 pts
-- **Risk, evals and guardrails** — 15 pts
-- **Communication and recommendation** — 15 pts
+Over-refusal exhibit: a user discussing grief after losing a parent should receive supportive conversation, not a crisis script; a user describing recovery from an eating disorder should be encouraged, not blocked. The labelled benign-sensitive set measures exactly these cases, and classifier thresholds are tuned so support remains available while facilitation stays blocked.
 
-## 60-90 second closing
+## Rubric and 60–90s closing
 
-"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."
+Strong: layered classifiers, session risk, age modes, crisis protocol, over-refusal measurement, dependency ethics. Weak: keyword blocklist or prompt-only. Closing: "Guardrails are a system: fast classifiers in and out, policy-tuned generation, session-level risk memory, and minor-safe defaults — with crisis recall prioritised and over-refusal measured as a first-class failure. At 800M messages a month that costs about five percent on top of generation, which is the price of a companion people can safely trust."
