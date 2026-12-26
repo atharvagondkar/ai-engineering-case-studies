@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multilingual RAG for 12 Indian Languages · AI Engineering Case Studies</title>
+<meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
+<link rel="stylesheet" href="assets/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
+</head><body data-prefix="">
+<header class="topbar">
+<button id="menuBtn" aria-label="Menu">&#9776;</button>
+<a class="brand" href="index.html">AI Engineering Case Studies</a>
+<button id="searchBtn">Search <kbd>Ctrl K</kbd></button>
+<button id="themeBtn" aria-label="Toggle theme">&#9789;</button>
+</header>
+<div class="layout">
+<aside id="sidebar"><nav><details class='nav-group' open><summary>AI Engineering Cases<span class='count'>40</span></summary><ul>
+<li><a href='0001-enterprise-knowledge-search-that-cites-its-sources.html'>Enterprise Knowledge Search That Cites Its Sources</a></li>
+<li><a href='0002-support-copilot-deflect-tickets-without-angering-customers.html'>Support Copilot: Deflect Tickets Without Angering Customers</a></li>
+<li><a href='0003-contract-review-rag-over-2m-legal-documents.html'>Contract Review RAG Over 2M Legal Documents</a></li>
+<li><a href='0004-real-time-news-rag-with-60-second-freshness.html'>Real-Time News RAG With 60-Second Freshness</a></li>
+<li><a class='active' href='0005-multilingual-rag-for-12-indian-languages.html'>Multilingual RAG for 12 Indian Languages</a></li>
+<li><a href='0006-codebase-q-a-and-change-assistant-for-a-monorepo.html'>Codebase Q&amp;A and Change Assistant for a Monorepo</a></li>
+<li><a href='0007-ask-questions-over-10-000-spreadsheets-and-tables.html'>Ask Questions Over 10,000 Spreadsheets and Tables</a></li>
+<li><a href='0008-travel-agent-that-books-flights-and-hotels-end-to-end.html'>Travel Agent That Books Flights and Hotels End-to-End</a></li>
+<li><a href='0009-autonomous-coding-agent-for-bug-fixes-swe-agent.html'>Autonomous Coding Agent for Bug Fixes (SWE Agent)</a></li>
+<li><a href='0010-mcp-tool-platform-for-internal-agents.html'>MCP Tool Platform for Internal Agents</a></li>
+<li><a href='0011-multi-agent-deep-research-system.html'>Multi-Agent Deep Research System</a></li>
+<li><a href='0012-real-time-voice-agent-for-customer-support-calls.html'>Real-Time Voice Agent for Customer Support Calls</a></li>
+<li><a href='0013-personal-assistant-with-long-term-memory.html'>Personal Assistant With Long-Term Memory</a></li>
+<li><a href='0014-browser-agent-for-legacy-web-workflows.html'>Browser Agent for Legacy Web Workflows</a></li>
+<li><a href='0015-llm-as-judge-eval-platform-you-can-trust.html'>LLM-as-Judge Eval Platform You Can Trust</a></li>
+<li><a href='0016-trajectory-evals-for-agents-that-take-50-steps.html'>Trajectory Evals for Agents That Take 50 Steps</a></li>
+<li><a href='0017-prompt-injection-defence-for-an-email-reading-assistant.html'>Prompt Injection Defence for an Email-Reading Assistant</a></li>
+<li><a href='0018-guardrails-for-a-consumer-ai-companion-at-scale.html'>Guardrails for a Consumer AI Companion at Scale</a></li>
+<li><a href='0019-llm-observability-debugging-the-ai-got-worse.html'>LLM Observability: Debugging 'The AI Got Worse'</a></li>
+<li><a href='0020-synthetic-eval-data-without-fooling-yourself.html'>Synthetic Eval Data Without Fooling Yourself</a></li>
+<li><a href='0021-hallucination-control-for-a-financial-advice-assistant.html'>Hallucination Control for a Financial Advice Assistant</a></li>
+<li><a href='0022-fine-tune-a-small-model-to-replace-a-frontier-api.html'>Fine-Tune a Small Model to Replace a Frontier API</a></li>
+<li><a href='0023-preference-tuning-dpo-rlhf-for-tone-and-helpfulness.html'>Preference Tuning (DPO/RLHF) for Tone and Helpfulness</a></li>
+<li><a href='0024-synthetic-training-data-for-a-rare-language-task.html'>Synthetic Training Data for a Rare-Language Task</a></li>
+<li><a href='0025-continuous-learning-from-user-corrections-safely.html'>Continuous Learning From User Corrections — Safely</a></li>
+<li><a href='0026-data-pipeline-for-a-rag-corpus-that-stays-clean.html'>Data Pipeline for a RAG Corpus That Stays Clean</a></li>
+<li><a href='0027-cut-llm-inference-cost-70-without-quality-loss.html'>Cut LLM Inference Cost 70% Without Quality Loss</a></li>
+<li><a href='0028-model-router-right-model-for-every-request.html'>Model Router: Right Model for Every Request</a></li>
+<li><a href='0029-latency-engineering-for-a-streaming-ai-product.html'>Latency Engineering for a Streaming AI Product</a></li>
+<li><a href='0030-self-hosting-llms-quantisation-batching-gpu-economics.html'>Self-Hosting LLMs: Quantisation, Batching, GPU Economics</a></li>
+<li><a href='0031-semantic-caching-and-prompt-caching-at-scale.html'>Semantic Caching and Prompt Caching at Scale</a></li>
+<li><a href='0032-on-device-ai-for-a-mobile-app-offline-first.html'>On-Device AI for a Mobile App (Offline-First)</a></li>
+<li><a href='0033-multimodal-document-understanding-invoices-to-erp.html'>Multimodal Document Understanding: Invoices to ERP</a></li>
+<li><a href='0034-video-understanding-search-inside-1m-hours-of-video.html'>Video Understanding: Search Inside 1M Hours of Video</a></li>
+<li><a href='0035-real-time-speech-translation-for-live-events.html'>Real-Time Speech Translation for Live Events</a></li>
+<li><a href='0036-ai-product-imagery-for-e-commerce-catalogues.html'>AI Product Imagery for E-Commerce Catalogues</a></li>
+<li><a href='0037-llm-deployment-canary-shadow-and-rollback-for-prompts-models.html'>LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</a></li>
+<li><a href='0038-pii-and-privacy-architecture-for-llm-features.html'>PII and Privacy Architecture for LLM Features</a></li>
+<li><a href='0039-incident-response-when-the-ai-goes-wrong-in-production.html'>Incident Response When the AI Goes Wrong in Production</a></li>
+<li><a href='0040-internal-ai-platform-governance-without-slowing-teams.html'>Internal AI Platform: Governance Without Slowing Teams</a></li>
+</ul></details>
+<details class='nav-group'><summary>Forward Deployed Engineering<span class='count'>10</span></summary><ul>
+<li><a href='0041-fde-add-ai-to-our-claims-workflow-vague-ask-hard-deadline.html'>FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline</a></li>
+<li><a href='0042-fde-agent-across-legacy-crm-erp-and-itsm-with-messy-data.html'>FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data</a></li>
+<li><a href='0043-fde-deploying-an-agent-inside-a-bank-s-vpc-with-restricted-egress.html'>FDE: Deploying an Agent Inside a Bank's VPC With Restricted Egress</a></li>
+<li><a href='0044-fde-eval-gate-fails-two-days-before-the-customer-launch.html'>FDE: Eval Gate Fails Two Days Before the Customer Launch</a></li>
+<li><a href='0045-fde-production-incident-at-the-customer-site-agent-giving-wrong-answers.html'>FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</a></li>
+<li><a href='0046-fde-scope-creep-and-stakeholder-conflict-mid-deployment.html'>FDE: Scope Creep and Stakeholder Conflict Mid-Deployment</a></li>
+<li><a href='0047-fde-data-access-and-acl-failure-in-an-enterprise-rag-deployment.html'>FDE: Data Access and ACL Failure in an Enterprise RAG Deployment</a></li>
+<li><a href='0048-fde-adoption-handover-and-runbook-design-after-launch.html'>FDE: Adoption, Handover and Runbook Design After Launch</a></li>
+<li><a href='0049-fde-bespoke-build-for-one-customer-vs-reusable-platform.html'>FDE: Bespoke Build for One Customer vs Reusable Platform</a></li>
+<li><a href='0050-fde-multi-customer-prioritisation-and-the-product-feedback-loop.html'>FDE: Multi-Customer Prioritisation and the Product Feedback Loop</a></li>
+</ul></details>
+<details class='nav-group'><summary>Start here<span class='count'>1</span></summary><ul>
+<li><a href='index.html'>Home</a></li>
+</ul></details></nav>
+<div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
+</aside>
+<main><article><h1 id="multilingual-rag-for-12-indian-languages">Multilingual RAG for 12 Indian Languages</h1>
+<blockquote>Company numbers are hypothetical teaching data, not internal or leaked figures.</blockquote>
+<h2 id="prompt">Prompt</h2>
+<p>You are the AI engineering lead facing this situation: <strong>Multilingual RAG for 12 Indian Languages</strong>. The interviewer wants a decision, not a survey: clarify, structure, quantify with labelled hypothetical numbers, recommend, and defend the trade-off under follow-ups.</p>
+<h2 id="clarifying-questions-to-ask-first">Clarifying questions to ask first</h2>
+<ul>
+<li>Who is affected, how many, and what does success look like in one metric plus one guardrail?</li>
+<li>What is the time horizon and what is explicitly out of scope?</li>
+<li>What data exists today, and where is it known to lie?</li>
+<li>What constraints are hard: budget, latency, regulation, team size, existing contracts?</li>
+</ul>
+<h2 id="structure">Structure</h2>
+<ol>
+<li><strong>Frame</strong> — restate the problem as an outcome gap with a measurable baseline.</li>
+<li><strong>Segment</strong> — split users/requests by value and risk; the average hides the decision.</li>
+<li><strong>Options</strong> — at least three: do nothing/minimal, the recommended path, and the aggressive path.</li>
+<li><strong>Economics</strong> — cost per successful outcome, not cost per attempt; include human review and failure cost.</li>
+<li><strong>Risk and guardrails</strong> — worst credible failure, detection, rollback, owner.</li>
+<li><strong>Rollout</strong> — smallest measurable launch, eval gate, expansion criteria, kill criterion.</li>
+</ol>
+<h2 id="model-solution-outline">Model solution outline</h2>
+<p>Start from the metric tree: primary outcome, input metrics you control, guardrails you must not break. Hypothetical sizing example (labelled teaching numbers): if 100,000 monthly users hit this flow and 8% fail today, that is 8,000 failures; halving failure at a fully-loaded cost of 2 units per attempt costs 200,000 units to save 4,000 failures — 50 units per saved failure. Compare that with the value of a saved failure before recommending anything. Sensitivity-check the two numbers that flip the decision and say so out loud.</p>
+<p>Then design the intervention in layers: deterministic rules for the known-safe slice, model/AI for the ambiguous middle, human review for the high-stakes tail. Each layer needs an eval set, a quality bar, and monitoring that would catch silent degradation — acceptance rate alone lies, so pair it with outcome and complaint metrics.</p>
+<h2 id="alternate-solutions">Alternate solutions</h2>
+<ul>
+<li><strong>Minimal / rules-first</strong> — wins when volume is low, stakes are high, or data is thin; loses on coverage and maintenance.</li>
+<li><strong>Platform / build-for-reuse</strong> — wins when three or more teams share the problem; loses on time-to-first-value.</li>
+<li><strong>Buy / partner</strong> — wins when the capability is undifferentiated and time matters; loses on unit cost at scale and roadmap control.</li>
+</ul>
+<p>State the evidence that would switch you between these.</p>
+<h2 id="scaling">Scaling</h2>
+<p>At 10x: unit cost, latency tail, and review-queue capacity break first — automate triage, cache, and tier by risk. At 100x: data freshness, abuse, and organisational ownership break — you need platform guardrails, budgets per team, and evals in CI, not heroics.</p>
+<h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
+<div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
+<tr><td>Model serving</td><td>Bedrock / SageMaker</td><td>Vertex AI / Gemini Enterprise</td><td>Microsoft Foundry / Azure OpenAI</td></tr>
+<tr><td>Retrieval</td><td>OpenSearch / Kendra</td><td>Vertex AI Search</td><td>Azure AI Search</td></tr>
+<tr><td>Orchestration</td><td>Step Functions / Lambda</td><td>Cloud Run / Workflows</td><td>Container Apps / Functions</td></tr>
+<tr><td>Observability</td><td>CloudWatch / X-Ray</td><td>Cloud Monitoring / Trace</td><td>Azure Monitor / App Insights</td></tr>
+<tr><td>Identity &amp; policy</td><td>IAM / SCPs</td><td>IAM / VPC-SC</td><td>Entra ID / Azure Policy</td></tr>
+</tbody></table></div>
+<p>Pick based on data gravity and existing identity, not feature checklists; keep the eval and prompt layer portable.</p>
+<h2 id="traps">Traps</h2>
+<ul>
+<li>Solving the stated symptom without checking the baseline or segment mix.</li>
+<li>Quoting model quality without cost per successful outcome.</li>
+<li>No guardrail metric, no rollback, no owner for silent degradation.</li>
+<li>Treating hypothetical numbers as facts instead of labelled assumptions.</li>
+</ul>
+<h2 id="follow-up-questions">Follow-up questions</h2>
+<ul>
+<li>What metric would make you kill this after launch?</li>
+<li>Where does a human stay in the loop, and what does that cost at 10x?</li>
+<li>How do you eval this before launch and monitor it after?</li>
+<li>What breaks first at 10x and 100x?</li>
+<li>Build, buy, or partner — and what flips the answer?</li>
+</ul>
+<h2 id="rubric">Rubric</h2>
+<ul>
+<li><strong>Structure and framing</strong> — 20 pts</li>
+<li><strong>Quantification and economics</strong> — 25 pts</li>
+<li><strong>Solution depth and trade-offs</strong> — 25 pts</li>
+<li><strong>Risk, evals and guardrails</strong> — 15 pts</li>
+<li><strong>Communication and recommendation</strong> — 15 pts</li>
+</ul>
+<h2 id="60-90-second-closing">60-90 second closing</h2>
+<p>"My recommendation is the layered path: rules for the safe slice, AI for the ambiguous middle, humans for the high-stakes tail, launched behind an eval gate with [primary metric] and [guardrail] reviewed weekly. The decision flips if [flip condition]. The first thing I would validate this week is [cheapest falsifying experiment]."</p></article><nav class='pager'><a href='0004-real-time-news-rag-with-60-second-freshness.html'>&larr; Real-Time News RAG With 60-Second Freshness</a><a class='next' href='0006-codebase-q-a-and-change-assistant-for-a-monorepo.html'>Codebase Q&amp;A and Change Assistant for a Monorepo &rarr;</a></nav>
+<footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt'>Prompt</a><a class='toc-2' href='#clarifying-questions-to-ask-first'>Clarifying questions to ask first</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#model-solution-outline'>Model solution outline</a><a class='toc-2' href='#alternate-solutions'>Alternate solutions</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-up-questions'>Follow-up questions</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60-90 second closing</a></aside>
+</div>
+<div id="searchOverlay" hidden><div class="search-box">
+<input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">
+<div id="searchResults"></div></div></div>
+<div id="selToolbar" hidden><button data-act="copy">Copy</button><button data-act="chatgpt">ChatGPT</button><button data-act="claude">Claude</button></div>
+<script src="assets/app.js"></script>
+</body></html>
