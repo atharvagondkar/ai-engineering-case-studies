@@ -1,1 +1,5 @@
-{}
+{
+  "title": "AI Engineering Case Studies",
+  "description": "AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.",
+  "footer": "Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer."
+}
