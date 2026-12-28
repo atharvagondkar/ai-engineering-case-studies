@@ -181,8 +181,8 @@ TTFT spans reported by region x tier x cache hit/miss</code></pre></details></fi
 <p>Days 1–30, the client engineer ships connection reuse and incremental rendering while the backend engineer parallelises retrieval with auth and profile fetch; the gate is TTFT p95 from \(4.6\)s toward \(3.4\)s in real-user monitoring, reported by region, with no quality movement on the stratified eval. Days 31–60, the ML platform engineer enables prompt caching of the \(1{,}700\)-token prefix and small-model routing for the measured easy slice, the product manager watches churn-correlated tail metrics rather than averages, and expansion requires cache hit rate and easy-slice share tracked daily, TTFT p95 near \(1.1\)s, and cost per session inside the \(+25\%\) envelope. Days 61–90, the infrastructure lead adds provisioned peak capacity and speculative decoding, support operations monitors stall complaints per region, and the closing gate is TTFT p95 under \(800\)ms and inter-token p95 under \(50\)ms for seven consecutive days in all three regions, with a game-day proving batch shedding protects interactive latency at \(4{:}1\) peak.</p>
 <h3 id="sources">Sources</h3>
 <ul>
-<li>Leviathan, Kalman and Matias, “Fast Inference from Transformers via Speculative Decoding” — https://arxiv.org/abs/2211.17192</li>
-<li>Yu et al., “Orca: A Distributed Serving System for Transformer-Based Generative Models” — https://arxiv.org/abs/2206.04677</li>
+<li>Leviathan, Kalman and Matias, “Fast Inference from Transformers via Speculative Decoding” — <a href="https://arxiv.org/abs/2211.17192">https://arxiv.org/abs/2211.17192</a></li>
+<li>Yu et al., “Orca: A Distributed Serving System for Transformer-Based Generative Models” — <a href="https://arxiv.org/abs/2206.04677">https://arxiv.org/abs/2206.04677</a></li>
 </ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
