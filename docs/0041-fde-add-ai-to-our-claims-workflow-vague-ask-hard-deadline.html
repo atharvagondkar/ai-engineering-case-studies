@@ -4,6 +4,9 @@
 <title>FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="fde-add-ai-to-our-claims-workflow-vague-ask-hard-deadline">FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; Forward Deployed Engineering &rsaquo; <span>FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline</span></nav><div class='page-meta'>Forward Deployed Engineering · 2,053 words · ~10 min read</div><article><h1 id="fde-add-ai-to-our-claims-workflow-vague-ask-hard-deadline">FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>You are the forward deployed engineer at a mid-size insurer. The COO says: "Add AI to our claims workflow — board demo in <strong>6 weeks</strong>, renewal depends on it." No scope, no metric. Discovery access: claims ops lead, 2 adjusters, read-only data warehouse. Known facts: 18,000 claims/month, average handling time 11 days, adjuster cost $46/hr loaded, customer complaints centre on silence during assessment. Objective: convert a vague ask into a scoped, measurable deployment that demos honestly at week 6 and survives contact with production after.</p>
@@ -86,13 +89,39 @@
 <h2 id="structure">Structure</h2>
 <p>Week 1 discovery with numbers, week 2 scope decision with the COO using an opportunity sizing exhibit, weeks 3–5 build one narrow slice end-to-end, week 6 demo + rollout plan. The FDE skill is refusing to build "AI for claims" and instead selling a specific workflow with a metric, while keeping the sponsor's board moment intact.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Claims 18k/mo -&gt; week-1 measurement (80 min/claim)
+<figure class="diagram"><svg viewBox="0 0 860 572" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Claims 18k/mo</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">week-1 measurement (80 min/claim)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">target slice: intake + status updates (25 min)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">v1: classify/extract docs, draft updates,</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">evidence summary (adjuster approves)</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">pilot 12 adjusters vs control, minutes/claim</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">board demo week 6: pilot metrics, guardrails</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="542" text-anchor="middle">Out of scope: coverage decisions, payments, autonomous chat</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Claims 18k/mo -&gt; week-1 measurement (80 min/claim)
       -&gt; target slice: intake + status updates (25 min)
       -&gt; v1: classify/extract docs, draft updates,
              evidence summary (adjuster approves)
       -&gt; pilot 12 adjusters vs control, minutes/claim
       -&gt; board demo week 6: pilot metrics, guardrails
-Out of scope: coverage decisions, payments, autonomous chat</code></pre>
+Out of scope: coverage decisions, payments, autonomous chat</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="opportunity-sizing-hypothetical-from-week-1-measurement">Opportunity sizing (hypothetical, from week-1 measurement)</h3>
 <div class='table-wrap'><table><thead><tr><th>Workflow step</th><th>Adjuster min/claim</th><th>Volume driver</th><th>Automation potential</th><th>Risk</th></tr></thead><tbody>
@@ -124,7 +153,7 @@ Cycle time          document-chasing delays add ~3.5 days of the 11;
 <li><strong>Full assessment automation.</strong> Wins only with years of labelled outcomes, regulator engagement, and tolerance for denial-error risk. Loses catastrophically as a 6-week v1: unmeasurable, unapprovable, and one wrong denial in the demo ends the renewal.</li>
 </ul>
 <h2 id="scaling">Scaling</h2>
-<p>Pilot 12 adjusters → 180 adjusters: intake classification scales with document volume (93,600 docs/month; extraction cost ~$0.04/doc ≈ $3.7k/month), but adjuster trust and exception queues scale with people — train team leads, publish accuracy by doc type, keep approval step until acceptance &gt;80% for 4 straight weeks. Phase 2 (assessment evidence, reserve pre-fill) reuses intake extractions; do not rebuild.</p>
+<p>Pilot 12 adjusters → 180 adjusters: intake classification scales with document volume (93,600 docs/month; extraction cost ~\(0.04/doc ≈\)3.7k/month), but adjuster trust and exception queues scale with people — train team leads, publish accuracy by doc type, keep approval step until acceptance &gt;80% for 4 straight weeks. Phase 2 (assessment evidence, reserve pre-fill) reuses intake extractions; do not rebuild.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
 <tr><td>Document AI</td><td>Textract + Bedrock</td><td>Document AI + Vertex AI</td><td>Document Intelligence + Azure OpenAI</td></tr>
@@ -148,6 +177,20 @@ Cycle time          document-chasing delays add ~3.5 days of the 11;
 <p><strong>Classification accuracy 88%, below 95% target?</strong> Narrow doc types to top 5 (82% of volume), human review queue for low confidence, re-measure; scope cut beats quality fudge.</p>
 <p><strong>Data access delayed by security?</strong> Week-1 fallback: anonymised sample extracts + synthetic docs for build, contract clause for pilot data; escalate via sponsor with demo-date impact stated plainly.</p>
 <p><strong>Board asks ROI?</strong> $207k/month capacity value at full rollout vs build/run cost; pilot-measured minutes, not vendor benchmarks.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="what-would-have-to-be-wrong-for-the-narrow-slice-to-be-the-wrong-bet">What would have to be wrong for the narrow slice to be the wrong bet?</h3>
+<p>The recommendation rests on three measured quantities, not on enthusiasm for intake automation: the \(25\) minutes per claim in intake plus status updates, the \(60\%\) deflection rate, and the \(46\)/hour loaded adjuster cost. Monthly capacity value is</p>
+<div class="math-display">\[V = 18{,}000 \times \frac{25 \times d}{60} \times 46,\]</div>
+<p>where \(d\) is the fraction of that slice actually removed after adjuster review. At \(d=0.60\), $V=$207{,}000$, matching the sizing exhibit. Halve deflection to $d=0.30$ and value falls to $$103{,}500$ per month — still material, but the board story changes from capacity release to backlog relief, because $2{,}250\(hours spread across\)180$ adjusters is only about $12.5$ hours each. The flip point is lower still: if pilot minutes saved fall below $5$ per claim ($d&lt;0.20$), monthly value drops under $$69{,}000$ and, after exception-queue supervision and vendor run costs, the chatbot alternate deserves reopening, since contact deflection would then dominate. Volume sensitivity cuts the other way. At $12{,}000$ claims a month rather than $18{,}000$, the same $15\(minutes yields\)$138{,}000$; at a storm-driven $30{,}000\(, it yields\)$345{,}000$ but classification queues and low-confidence review become the constraint, so savings per claim would probably decay exactly when volume spikes. Cost sensitivity is linear and boring: at $$35$/hour the headline becomes $$157{,}500$, which changes payback, not scope. The dangerous assumption is therefore deflection net of review. If adjusters re-read every extraction because amount/date accuracy is $94\%$ instead of the $\geq 98\%\(target, effective\)d\(collapses toward\)0.25$ even if the model looks accurate in aggregate. That is why the pilot gate should be minutes per claim against control, with draft acceptance $\geq 60\%$ as a leading indicator, rather than classification accuracy alone. Cycle time is similarly conditional: cutting $2$ of the $3.5$ document-chasing days assumes customers respond to earlier missing-document requests; if response latency is unchanged, handling minutes still fall but the $11$-day cycle barely moves, and the demo must not promise both.</p>
+<h3 id="pre-mortem-the-evidence-summary-quietly-becomes-a-coverage-recommendation">Pre-mortem: the evidence summary quietly becomes a coverage recommendation</h3>
+<p>Imagine week 9, after a successful demo. An adjuster, pressed for time, copies a one-page evidence summary into a denial letter; the summary had paraphrased an exclusion in stronger language than the policy, and the customer appeals with the letter attached. Detection cannot rely on complaints alone. Instrument three signals: citation coverage, requiring every factual sentence in a summary to link to a document span, alerting if coverage falls below \(98\%\) of sentences; denial-letter text similarity to generated summaries, sampled daily by claims QA, with any week above \(5\%\) verbatim reuse triggering review; and reopen/appeal rate on pilot claims versus control, paging the claims ops lead if the gap exceeds \(2\) percentage points over a rolling \(500\) claims. Rollback is surgical, not theatrical: disable evidence summaries via feature flag within one hour, keep intake classification and status drafting running, identify summaries generated since the last prompt/model change from logs, and have QA re-check open claims that received one. Re-enable only after the summariser is constrained to extractive, cited statements, exclusion language is quoted rather than paraphrased, and a \(300\)-claim shadow sample shows zero unsupported coverage statements. The COO and compliance owner get the incident note before customers do.</p>
+<h3 id="30-60-90-after-the-board-demo">30-60-90 after the board demo</h3>
+<p><strong>Days 0–30 (owner: claims ops lead, FDE supporting).</strong> Extend from \(12\) pilot adjusters to two more teams only if minutes per claim beat control by at least \(10\) and complaint rate is non-inferior within \(1\) point. Publish accuracy by the \(8\) document types weekly; any type below \(92\%\) routes to human-first handling. <strong>Days 31–60 (owner: product manager for claims platform).</strong> Attack the largest exception queue — likely the document type driving low-confidence review — and test removing adjuster approval for missing-document requests only where extraction accuracy has held \(\geq 98\%\) for four weeks. Gate: acceptance above \(80\%\) and zero wrong-recipient sends in audit. <strong>Days 61–90 (owner: COO's delegate with compliance).</strong> Decide phase 2 scope from evidence: reserve pre-fill if extraction is trusted, assessment assistance only if citation coverage and appeal rates stayed clean. Report realised capacity as backlog and cycle-time movement, not just \(V\), because \(4{,}500\) theoretical hours that nobody redeploys are not savings. Renewal gate: at least $$100{,}000$ per month in measured capacity value at the observed $d$, or an explicit decision that cycle-time improvement alone justifies expansion.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/1912.13318">LayoutLM: Pre-training of Text and Layout for Document Image Understanding</a></li>
+<li><a href="https://www.nist.gov/itl/ai-risk-management-framework">NIST AI Risk Management Framework</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Vague ask converted to scoped slice with sizing exhibit — 25 pts</li>
@@ -159,7 +202,7 @@ Cycle time          document-chasing delays add ~3.5 days of the 11;
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"'Add AI to claims' is not a scope, so week one measures where adjuster time goes: 80 minutes a claim, of which intake and status updates are 25 minutes and low-risk. Automating 60% of that slice saves about 15 minutes a claim — $207k a month in capacity at full rollout — and cuts two days of document-chasing from an 11-day cycle. V1 is intake classification, missing-document drafts, status-update drafting and evidence summaries, all adjuster-approved; coverage denials stay human. Twelve adjusters pilot against a control team, and the board sees measured minutes saved, not a mockup. That is a demo that renews."</p></article><nav class='pager'><a href='0040-internal-ai-platform-governance-without-slowing-teams.html'>&larr; Internal AI Platform: Governance Without Slowing Teams</a><a class='next' href='0042-fde-agent-across-legacy-crm-erp-and-itsm-with-messy-data.html'>FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#opportunity-sizing-hypothetical-from-week-1-measurement'>Opportunity sizing (hypothetical, from week-1 measurement)</a><a class='toc-3' href='#scoped-v1-weeks-3-5'>Scoped v1 (weeks 3–5)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#opportunity-sizing-hypothetical-from-week-1-measurement'>Opportunity sizing (hypothetical, from week-1 measurement)</a><a class='toc-3' href='#scoped-v1-weeks-3-5'>Scoped v1 (weeks 3–5)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#what-would-have-to-be-wrong-for-the-narrow-slice-to-be-the-wrong-bet'>What would have to be wrong for the narrow slice to be the wrong bet?</a><a class='toc-3' href='#pre-mortem-the-evidence-summary-quietly-becomes-a-coverage-recommendation'>Pre-mortem: the evidence summary quietly becomes a coverage recommendation</a><a class='toc-3' href='#30-60-90-after-the-board-demo'>30-60-90 after the board demo</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -4,6 +4,9 @@
 <title>MCP Tool Platform for Internal Agents · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="mcp-tool-platform-for-internal-agents">MCP Tool Platform for Internal Agents</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>MCP Tool Platform for Internal Agents</span></nav><div class='page-meta'>AI Engineering Cases · 1,480 words · ~7 min read</div><article><h1 id="mcp-tool-platform-for-internal-agents">MCP Tool Platform for Internal Agents</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Fifteen internal teams are building agents that each re-implement access to Jira, GitHub, Salesforce, data warehouse, HR systems — with inconsistent auth and no audit. Build a Model Context Protocol (MCP) tool platform: one registry of governed tools any agent can discover and call. Hypothetical scale: 120 tools across 25 systems, 40 agent applications, 2M tool calls/day. Constraints: per-user authorisation (agent acts as the user, not a god service account), PII controls, versioning without breaking agents, full audit.</p>
@@ -89,14 +92,40 @@
 <p><strong>Versioning:</strong> Semantic versions per tool; gateway routes agents to pinned major version; deprecation windows (90 days) with usage dashboards showing which agents still call old versions. Schema changes validated against recorded traffic replay.</p>
 <p><strong>Discovery quality:</strong> Tool descriptions are prompts — lint them (when to use / when not to, examples), embed for semantic search so agents retrieve top-10 relevant tools instead of loading 120 schemas into context (120 × ~250 tok = 30k tokens of tool definitions otherwise).</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Agent apps -&gt; MCP gateway (authN/Z, rate limit, audit)
+<figure class="diagram"><svg viewBox="0 0 860 320" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Agent apps</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">MCP gateway (authN/Z, rate limit, audit)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">tool discovery: retrieve top-10 schemas (of 120)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">[Jira MCP] [GitHub MCP] [Warehouse MCP] [HR MCP]</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="290" text-anchor="middle">Tier 3 write</text>
+<line class="dg-arrow" x1="184" y1="286" x2="232" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="290" text-anchor="middle">dry-run preview</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="290" text-anchor="middle">human approval</text>
+<line class="dg-arrow" x1="628" y1="286" x2="676" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="290" text-anchor="middle">execute</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Agent apps -&gt; MCP gateway (authN/Z, rate limit, audit)
                   |
         tool discovery: retrieve top-10 schemas (of 120)
                   |
    +--------------+--------------+--------------+
    v              v              v              v
 [Jira MCP]   [GitHub MCP]  [Warehouse MCP]  [HR MCP]
-Tier 3 write -&gt; dry-run preview -&gt; human approval -&gt; execute</code></pre>
+Tier 3 write -&gt; dry-run preview -&gt; human approval -&gt; execute</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Context saving</td><td>120 tools × 250 tok = 30k vs retrieved 10 × 250 = 2.5k</td><td>27.5k tok saved per LLM request that would otherwise load all schemas (not per tool call)</td></tr>
@@ -128,10 +157,24 @@ Tier 3 write -&gt; dry-run preview -&gt; human approval -&gt; execute</code></pr
 <p><strong>Q: Two tools do almost the same thing.</strong> Catalog dedup review, usage data decides canonical; aliases deprecated with migration path.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Discovery exhibit: an agent planning a refund workflow retrieves refund, order-lookup and approval tools — ten schemas, about 2,500 tokens — instead of all 120 tools. Tool-selection accuracy on the 500-task benchmark rises from 81% with full schema stuffing to 93% with retrieval, because irrelevant tools are also distractors; smaller context is simultaneously cheaper and more accurate.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="context-savings-are-real-but-selection-quality-is-the-prize">Context savings are real, but selection quality is the prize</h3>
+<p>Loading all \(120\) tool schemas costs about \(30{,}000\) tokens per LLM request; retrieving ten costs \(2{,}500\), saving \(27{,}500\) tokens. At an illustrative $$2.50$ per million input tokens, that saving is about $$0.069$ per request. If agents make $2$M tool calls a day but average, say, four calls per LLM request, requests are nearer $500{,}000$ daily and saving is about $$34{,}000$ a day before prompt caching. Prompt caching cuts the cash value sharply: if cached schema tokens cost a tenth as much, saving falls toward $$3{,}400$ daily, still material but no longer the headline. The stronger effect is accuracy: tool selection rises from $81\%$ with full schema stuffing to $93\%$ with retrieval on the $500$-task benchmark. Twelve points on $2$M daily calls is $240{,}000$ fewer wrong-tool attempts a day, each potentially a failed task, a retry, or a Tier-2 write that should never have happened.</p>
+<div class="math-display">\[\text{Tokens saved per request}=(120-10)\times 250=27{,}500\]</div>
+<p>The recommendation flips at small scale and at extreme scale. With under \(20\) tools, schema stuffing costs under \(5{,}000\) tokens and a central team can own everything; gateway, registry and contract tests are overhead. With \(1{,}200\) tools, retrieving ten from a flat registry will confuse near-duplicates — refund versus credit versus chargeback — unless namespaces, ownership and usage signals rerank candidates. If top-ten retrieval recall for the correct tool falls under \(95\%\) on the benchmark, agents cannot recover by reasoning, because the right tool is absent. Then flip to hierarchical discovery: first retrieve a domain, then tools inside it, accepting an extra round trip. Gateway latency also matters: \(50\)ms overhead is trivial beside LLM calls, but if policy evaluation and redaction push p95 beyond \(150\)ms for chatty agents making fifty calls per task, that is \(7.5\) seconds added; cache policy decisions per user, agent and tool version.</p>
+<h3 id="drill-the-helpful-hr-tool-leaks-salary-bands">Drill: the helpful HR tool leaks salary bands</h3>
+<p>A team publishes a Tier-1 HR lookup, misclassifies it as Tier 0, and its output includes salary band and manager notes. Agents summarising org charts begin surfacing compensation hints to employees who never had HR access. Detection: canary employee records with unique marker values are queried through every tool weekly; output redaction logs count PII patterns per tool, alerting if a Tier-0 tool emits salary, health or customer identifiers even once. Audit analytics flag tools whose caller population expands tenfold in a day or whose purpose field is empty on sensitive reads. Rollback: gateway kill-switch disables that tool version within minutes, pinned agents receive a clear unavailable error rather than silent fallback to a god account, cached outputs are purged, and audit logs identify every user and agent that received marker or salary fields for disclosure review. Re-publication requires security review, corrected tier, contract tests with canary records, and owner attestation.</p>
+<h3 id="ninety-day-platform-rollout">Ninety-day platform rollout</h3>
+<p>Days 1–30, the platform lead ships registry, gateway auth and audit for read-only Tier-0 and Tier-1 tools, while identity engineering wires user-delegated OAuth tokens; gate: gateway overhead p95 under \(50\)ms at \(250\) requests per second burst, and no tool callable without user entitlement intersection. Days 31–60, domain teams migrate Jira, GitHub and warehouse servers, the developer-experience engineer publishes SDK templates and description linting, and security reviews Tier-2 write idempotency; gate: at least \(80\%\) of agent traffic via gateway, tool-selection accuracy at least \(90\%\) on the \(500\)-task benchmark, time to publish under two days. Days 61–90, Tier-3 approvals with dry-run previews go live, owned by risk and compliance with platform support; gate: more than \(95\%\) of traffic through the gateway, shadow integrations found by network logs trending to zero, approval override rate reviewed weekly for rubber-stamping, and deprecation dashboards naming agents still on old major versions.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://modelcontextprotocol.io/specification/2025-03-26">Model Context Protocol specification</a></li>
+<li><a href="https://www.rfc-editor.org/rfc/rfc6749">The OAuth 2.0 Authorization Framework</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: user-delegated authZ intersection, risk tiers with approval, tool-discovery context maths, versioning/deprecation, audit. Weak: registry wiki page with shared API keys. Closing: "Teams keep owning their MCP servers; one gateway enforces who may call what as whom, tiers write-risk with approvals, redacts and audits everything, and serves agents only the ten tools relevant to the task — saving ~27k context tokens a call. Governance becomes the paved road instead of fifteen one-off integrations."</p></article><nav class='pager'><a href='0009-autonomous-coding-agent-for-bug-fixes-swe-agent.html'>&larr; Autonomous Coding Agent for Bug Fixes (SWE Agent)</a><a class='next' href='0011-multi-agent-deep-research-system.html'>Multi-Agent Deep Research System &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#context-savings-are-real-but-selection-quality-is-the-prize'>Context savings are real, but selection quality is the prize</a><a class='toc-3' href='#drill-the-helpful-hr-tool-leaks-salary-bands'>Drill: the helpful HR tool leaks salary bands</a><a class='toc-3' href='#ninety-day-platform-rollout'>Ninety-day platform rollout</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -109,6 +109,29 @@ Custom MT models per pair (fine-tuned on domain data) beat generic APIs on jargo
 **Dubbed audio voice cloning of speaker?** Consent and rights first; default is a neutral TTS voice labelled as AI dub. Cloning only with explicit speaker agreement.
 **Quality regression for one pair after model update?** Per-pair canary on recorded rehearsal set; pin model versions per pair, roll back independently.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Sensitivity: lag is scarce, money is not
+
+Recompute the economics first, because they mislead: $72$ MT streams at $0.15$ GPU each plus $6$ ASR GPUs is $\sim 20$ GPUs with redundancy, $\$36$/hour total, or $\$0.50$ per language-hour against a $\$60$ ceiling and $\$900$ human interpreters. GPU price could rise tenfold, or MT models could need $1.5$ GPUs per stream instead of $0.15$, and the system would still cost $\sim \$5$ per language-hour. Cost never flips this design; lag and quality do. The budget is $250+600+1200+250+400 = 2{,}700$ms against a $3{,}000$ms ceiling, leaving $300$ms of slack. If venue transport and jitter consume $600$ms instead of $250$ms — plausible on congested conference Wi-Fi — total lag becomes $\sim 3.05$s and the objective fails before translation quality is even discussed, which is why the mixer feed and wired ingest are contractual, not preferences. The wait policy trades directly against quality: cutting average wait from $1.2$s to $0.5$s saves $700$ms but drops COMET-style quality from $0.79$ to $0.71$ in the pilot assumption, and for verb-final targets (German, Japanese) the damage is worse than the average suggests because the verb has not been spoken yet. Conversely, waiting for full sentences ($0.83$ quality) pushes lag past $4$s for long keynote sentences. The flip point is therefore per language pair: if a pair needs $>1.8$s average wait to hold term accuracy $\ge 92\%$, it should be sold as a $5$s-lag Q&A-grade stream or given a human interpreter, not silently shipped inside a $3$s promise. Glossary biasing is the cheapest quality available — term accuracy $78\% \to 94\%$ assumed — but if speakers go off-slide, that gain evaporates and no wait policy recovers product names the ASR never recognised. Viewer count, by contrast, is a non-variable: $80$k to $800$k viewers changes CDN text fan-out, not the $72$ pipelines.
+
+$$
+L_{\text{total}} = 250 + 600 + W + 250 + 400\ \text{ms} \le 3000\ \text{ms} \Rightarrow W \le 1500\ \text{ms average}
+$$
+
+### Failure drill: applause, crosstalk and a hallucinated caption
+
+Mid-keynote, the audience applauds over the speaker's next sentence; ASR confidence collapses, endpointing stalls, and without gating the MT stream invents a fluent sentence the speaker never said — screenshotted in three languages within minutes. Detection: ASR mean confidence per track (alert below the rehearsal baseline for $>10$s), caption commit rate anomalies (words/minute spiking during known non-speech), stability violations above $1$/minute, and lag p95 per language pair crossing $3$s. Rollback here is degradation, not redeployment: force-commit timer caps hold at $1.8$s, low-confidence spans render as [applause] or hold the last committed caption, the affected track falls back to source-language captions plus a banner, and MT model versions are pinned per pair so a bad update rolls back one pair without touching the other eleven. Rehearse this with recorded venue audio containing PA echo and applause bursts, because clean-audio tests will never produce it.
+
+### 30-60-90 operating plan
+
+Days 0–30 (Speech lead + Venue Ops): mixer-feed contract, glossary ingestion from slides, rehearsal recordings; gates are term accuracy $\ge 92\%$ with biasing and lag p95 $\le 3$s on rehearsal audio for the top four languages. Days 31–60 (MT engineer + Product): all $12$ languages on all $6$ tracks in shadow at a real event; gates are per-pair quality within $0.04$ of offline translation, stability violations $<1$/minute, and mid-stream joiners receiving the $60$s caption history. Days 61–90 (Live Ops + Support): public launch with per-pair dashboards and a staffed caption-operations desk during keynotes; gates are zero hallucinated-caption incidents, human interpreters retained for flagship sessions, and a go/no-go decision on dubbed audio for top-4 languages based on measured caption usage, not enthusiasm.
+
+### Sources
+
+- [STACL: simultaneous translation with implicit anticipation and controllable latency](https://arxiv.org/abs/1905.09304)
+- [COMET: a neural framework for MT evaluation](https://arxiv.org/abs/2009.09025)
+
 ## Rubric
 
 - Lag budget by stage; wait policy as quality dial quantified — 25 pts

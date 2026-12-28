@@ -83,6 +83,35 @@ Judging steps with hindsight (judge sees outcome, rates early steps unfairly —
 **Q: Suite cost is challenged by finance.** Show cost per regression caught vs production incident cost; expand replay/simulation to cut live runs.
 **Q: Model provider updates silently.** Pinned versions + nightly canary detects drift; trajectory diff identifies which milestone moved.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### A two-point gate inside a 2.8-point fog
+
+The golden suite's central tension is statistical, not computational. With $300$ tasks and success near $65\%$, standard error is $\sqrt{0.65\times0.35/300}\approx2.8$ percentage points. A release rule saying “fail if success drops more than two points” therefore fires on noise unless comparisons are paired by task and seed, or the suite grows. Three seeds help estimate agent variance, but they do not create $900$ independent tasks; the same awkward tasks recur. If success rises to $85\%$, standard error falls to about $2.1$ points, still wider than the gate. To detect a two-point unpaired drop with standard error near one point at $p=0.65$ would require roughly $2{,}275$ tasks. The practical flip is clear: below that scale, gate on paired differences, milestone collapses and safety violations, not on a naked two-point outcome move.
+
+$$\mathrm{SE}=\sqrt{\frac{p(1-p)}{n}},\qquad 0.99^{50}\approx0.60,\quad 0.995^{50}\approx0.78$$
+
+Step compounding explains why milestones deserve equal billing. Improving per-step reliability from $99\%$ to $99.5\%$ lifts a $50$-step task from about $60\%$ to $78\%$ success, assuming independence. Lengthen tasks to $80$ steps at $99\%$ and success falls to $44.7\%$. Cost sensitivity cuts the other way. At USD $4$ per run, the tiered plan costs about USD $55{,}000$ monthly. If richer tools push runs to USD $6$, the same cadence approaches USD $82{,}500$. That should flip nightly full-suite runs toward recorded-tool replay and a rotating half-suite, while preserving weekly $300\times3$ for release decisions. The $40$-task canary is a smoke alarm, not a measurement instrument: at $p=0.65$, its standard error is about $7.5$ points.
+
+### Drill: the shorter prompt that stopped testing
+
+A prompt cleanup removes “run the test suite before opening the pull request” because it looks redundant. Outcome success falls from $68\%$ to $61\%$, but the trajectory layer tells the useful story: the test-before-PR milestone drops from $92\%$ to $64\%$, loop rate doubles on search tasks, and cost per task falls because verification vanished. Detection thresholds are milestone hit rate down ten points on paired tasks, repeated identical tool calls above $3\%$ of steps, any forbidden action, or efficiency improving while outcome worsens — a signature of skipped checking. Environment flakes are separated by rerunning failures on the same snapshot before blaming the agent.
+
+Rollback restores the previous prompt version, blocks the release, and adds the failing trajectories to the golden suite with the milestone explicitly labelled. The fix is then tested on the $40$-task canary for gross breakage and the full paired suite for the actual decision. If success recovers but the milestone does not, the release still fails: a lucky pass through a dangerous path is not a pass.
+
+### 30-60-90 days
+
+**Days 1–30 — Agent Platform Lead and Evaluation Infrastructure Engineer.** Emit structured traces with state diffs, snapshot IDs, cost and tool hashes; build the timeline diff view. Gate: every golden run is replayable, PII redaction passes review, and trace storage stays near the estimated $360$ MB per full run before compression.
+
+**Days 31–60 — Domain Task Owners and Machine Learning Engineer.** Define milestones, forbidden actions and failure taxonomy for each task family; calibrate step judges blind to outcome. Gate: first-divergence labels agree with engineer review on sampled failures, and safety violations fail runs regardless of outcome.
+
+**Days 61–90 — Release Manager and Finance Partner.** Tier canary, nightly and weekly runs; publish paired confidence intervals with every gate. Gate: regression decisions cite milestone movement, suite cost per caught regression is reported, and no release is blocked or approved on noise alone.
+
+### Sources
+
+- [Jimenez et al., “SWE-bench: Can Language Models Resolve Real-World GitHub Issues?”](https://arxiv.org/abs/2310.06770)
+- [Liu et al., “AgentBench: Evaluating LLMs as Agents”](https://arxiv.org/abs/2308.03688)
+
 ## Rubric and 60–90s closing
 
 Strong: milestone/safety layers, first-divergence localisation, variance/CI discipline, tiered run costs, replay environments. Weak: pass-rate dashboard. Closing: "Fifty steps compound: 99% per step is 60% per task. So we trace every step, score milestones and safety alongside outcome, localise the first divergence when tasks fail, and gate releases with paired statistics instead of noise. That turns 'the agent got worse' into a specific broken behaviour we can fix."

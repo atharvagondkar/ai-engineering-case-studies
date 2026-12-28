@@ -93,6 +93,31 @@ Optimising deflection while reopen rate climbs (fake resolution); training on ag
 
 Rollout exhibit: week 1-2 shadow, week 3-4 how-to autonomy at 10%, week 5-8 billing/access if reopen rate stays under 8% and CSAT within 0.05 of baseline. Each expansion needs 2,000 autonomous resolutions minimum so CSAT confidence intervals are roughly ±0.06 stars; smaller samples cannot distinguish harm from noise, so intent launches are sequenced by volume, not enthusiasm.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Threshold arithmetic, not deflection vanity
+
+Start with the uncomfortable comparison. Moving the autonomy threshold from $0.75$ down to $0.60$ gains six deflection points. On $90{,}000$ monthly tickets that is $5{,}400$ extra autonomous resolutions, nominally worth $5{,}400\times \$18=\$97{,}200$ before AI cost. But precision falls from $96\%$ to $91\%$, so the incremental bad replies are not merely $9\%$ of the new slice; the whole autonomous pool gets worse. If autonomous volume rises from $31{,}500$ to $36{,}900$, expected bad sends rise from $1{,}260$ to $3{,}321$, an increase of $2{,}061$. Each bad reply was assumed to cost about three normal tickets, or $\$54$, in rework and churn risk, giving $\$111{,}294$ of expected harm — already more than the gross saving. The flip point is therefore measurable: lowering the threshold wins only if true harm per bad autonomous reply is under $\$97{,}200/2{,}061\approx \$47$, or if precision at $0.60$ can be held at roughly $93\%$ or better through better retrieval. For billing intents involving money, harm plausibly exceeds $\$47$; for password-reset how-tos it may not, which argues for per-intent thresholds rather than one global dial.
+
+$$
+\Delta \text{value}=5{,}400\times \$18-2{,}061\times C_{\text{bad}}
+$$
+
+Ticket mix is the second sensitivity. Candidates are $52{,}000$ because how-to, billing and half of access total about $58\%$ of volume. If a product outage shifts mix so complex tickets rise from $20\%$ to $35\%$ and candidates fall to $38{,}000$, holding $35\%$ overall deflection would require resolving $83\%$ of candidates autonomously, far beyond the $61\%$ recall implied at threshold $0.75$. The honest response is to lower the deflection forecast to about $26\%$, not loosen confidence. Economics still survive: break-even is $1{,}389$ tickets, only $1.5\%$ deflection. CSAT is the binding constraint, and a $0.2$-star fall on a $4.4$ baseline should override any saving claim.
+
+### Drill: a wrong refund policy goes autonomous
+
+Suppose the help centre updates refund eligibility, but macro retrieval still surfaces last quarter's resolved-ticket macro promising refunds the new policy forbids. The bot cites a real passage, sounds confident, and customers screenshot inconsistent promises. Detection: sample autonomous replies at $5\%$ normally, but alert when QA failure exceeds $2\%$ in any intent over a rolling $500$ sends, reopen rate within $72$ hours exceeds $8\%$, or refund-tool attempts spike $50\%$ above the seven-day median. Version every cited article and dashboard answers by article version, so a stale version still generating traffic after its retirement date is visible within an hour. Rollback: the support operations lead flips billing to draft-only using the per-intent kill switch, purges macros older than the policy effective date, and replays the last $1{,}000$ billing tickets in shadow. Agents receive a correction macro for affected customers; autonomy resumes only after $2{,}000$ shadow drafts show precision back at $96\%$ and CSAT within $0.05$ of baseline.
+
+### Operating sequence
+
+Days 1–30, the ML engineer and support QA lead run shadow mode, calibrate confidence by intent and language, and label reopen outcomes; gate: no intent enters autonomy unless precision at its chosen threshold is at least $95\%$ on at least $2{,}000$ examples. Days 31–60, the product manager enables how-to autonomy for $10\%$ of traffic while the integrations engineer proves idempotency on password reset and invoice resend; gate: CSAT at least $4.35$, reopen under $8\%$, zero duplicate tool actions. Days 61–90, billing and access expand intent by intent, owned by support operations, with Spanish and German thresholds set separately; gate: $35\%$ deflection is pursued only while CSAT stays at or above $4.4$ and QA failure stays under $2\%$, otherwise the quarter ends at lower deflection with trust intact.
+
+### Sources
+
+- [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401)
+- [On Calibration of Modern Neural Networks](https://arxiv.org/abs/1706.04599)
+
 ## Rubric and 60–90s closing
 
 Strong: triage + confidence gating, tool caps in code, handoff quality, reopen-rate guardrail, phased rollout. Weak: "RAG chatbot" with no escalation or action safety. Closing: "Classify first, automate only high-confidence routine intents with capped, confirmed tool actions, draft everything else, and make escaping to a human effortless with full context. That yields roughly a third of tickets resolved autonomously — over half a million a month at this scale — while CSAT and reopen rate, not deflection alone, gate every expansion."

@@ -4,6 +4,9 @@
 <title>Data Pipeline for a RAG Corpus That Stays Clean · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="data-pipeline-for-a-rag-corpus-that-stays-clean">Data Pipeline for a RAG Corpus That Stays Clean</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Data Pipeline for a RAG Corpus That Stays Clean</span></nav><div class='page-meta'>AI Engineering Cases · 1,804 words · ~9 min read</div><article><h1 id="data-pipeline-for-a-rag-corpus-that-stays-clean">Data Pipeline for a RAG Corpus That Stays Clean</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A 9,000-employee insurer runs internal RAG over <strong>4.2M documents</strong> from 38 sources (SharePoint, Confluence, policy PDFs, claims SOPs, email archives). Answers cite superseded policy versions, deleted documents still surface, and recall fell after a bulk migration. Objectives: p95 freshness lag &lt;15 minutes for tier-1 policy sources, &lt;4 hours elsewhere; deleted or ACL-revoked content unretrievable within 60 minutes; recall@10 on a 2,000-query golden set back to ≥0.87 from 0.79; every chunk traceable to a document version and hash. Constraints: 2 engineers, 10 weeks, vector store stays, sources stay authoritative.</p>
@@ -86,12 +89,62 @@
 <h2 id="structure">Structure</h2>
 <p>Classify sources by freshness tier and ACL granularity first; make raw storage immutable so any index state is reproducible; gate quality <em>before</em> embedding; treat deletes/revocations as first-class events with their own SLA; ship index changes behind an alias swap gated on golden-set recall.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>38 sources -&gt; webhook/CDC or poll -&gt; immutable landing
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">38 sources</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">webhook/CDC or poll</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">immutable landing</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="122" text-anchor="middle">(SHA-256 manifest)</text>
+<line class="dg-arrow" x1="258" y1="118" x2="306" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="98" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">parse</text>
+<line class="dg-arrow" x1="554" y1="118" x2="602" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="98" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="122" text-anchor="middle">dedupe/version</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">quality+ACL gates --fail</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">quarantine (owner)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="290" text-anchor="middle">chunk/embed</text>
+<line class="dg-arrow" x1="258" y1="286" x2="306" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">blue/green index</text>
+<line class="dg-arrow" x1="554" y1="286" x2="602" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="290" text-anchor="middle">alias swap</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="374" text-anchor="middle">Deletes/revocations</text>
+<line class="dg-arrow" x1="258" y1="370" x2="306" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">tombstone stream</text>
+<line class="dg-arrow" x1="554" y1="370" x2="602" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="374" text-anchor="middle">verifier (0 hits)</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">Nightly manifest diff</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">drift alert</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>38 sources -&gt; webhook/CDC or poll -&gt; immutable landing
       (SHA-256 manifest) -&gt; parse -&gt; dedupe/version
       -&gt; quality+ACL gates --fail--&gt; quarantine (owner)
       -&gt; chunk/embed -&gt; blue/green index -&gt; alias swap
 Deletes/revocations -&gt; tombstone stream -&gt; verifier (0 hits)
-Nightly manifest diff -&gt; drift alert</code></pre>
+Nightly manifest diff -&gt; drift alert</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="architecture-exhibit">Architecture exhibit</h3>
 <div class='table-wrap'><table><thead><tr><th>Stage</th><th>Design</th><th>Key parameter</th></tr></thead><tbody>
@@ -143,8 +196,22 @@ Parse cost        75,600 x 6 pages = 454k pages/day at $0.0015 = ~$680/day</code
 <p><strong>Recall drops 4 points after re-index — debug?</strong> Slice golden results by source and chunk age; check dedupe collapsing distinct versions (threshold too low), heading-path changes, querying before HNSW build finished. Manifest lets me replay the prior corpus into a shadow index and bisect by stage.</p>
 <p><strong>Prove a deleted document is gone?</strong> Tombstone → index delete → verifier asserts zero hits → audit entry with hash and timestamps. Restores re-apply the tombstone log before the alias goes live.</p>
 <p><strong>Poisoned document tells the assistant to ignore policy?</strong> Allow-list/sign tier-1 sources, quarantine instruction-like content, treat document text as data in the prompt, require ≥2 independent sources for high-stakes answers.</p>
-<p><strong>Embedding vendor raises prices 5x?</strong> Re-embedding 66.5M chunks is 23B tokens ≈ $2,300 at $0.10/1M — trivial. Real cost is dual-index storage and re-validation; hence version pinning.</p>
+<p><strong>Embedding vendor raises prices 5x?</strong> Re-embedding 66.5M chunks is 23B tokens ≈ \(2,300 at\)0.10/1M — trivial. Real cost is dual-index storage and re-validation; hence version pinning.</p>
 <p><strong>Where do humans sit?</strong> Quarantine queue plus weekly stale-citation audit, ~3 hrs/week, owned by source owners.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="which-assumptions-the-pipeline-economics-actually-rest-on">Which assumptions the pipeline economics actually rest on</h3>
+<p>Parsing dominates at roughly $$680$ per day before hash-skipping and $$240$ after, because only about $35\%$ of “changed” documents change bytes. That $35\%$ is the load-bearing assumption. Parse spend scales as:</p>
+<div class="math-display">\[\text{parse } \$/\text{day} \approx 680 \times f_{\mathrm{bytes\ changed}}\]</div>
+<p>If a source migration rewrites metadata so \(f\) rises to \(80\%\), parse cost becomes about $$544$ daily, and if churn simultaneously doubles from $1.8\%$ to $3.6\%\(of\)4.2$M documents, it exceeds $$1{,}000$ daily — at which point negotiating bulk-export with change hashes, or parsing on spot capacity, matters more than any embedding optimisation, since embedding the same churn costs only about $$10\(–\)$20$ daily. Dedupe is the second lever: $12\%\(duplicates take\)75.6$M chunks to $66.5$M, and int8 quantisation takes vector storage from roughly $190$ GB with graph overhead to about $95$ GB, avoiding a second index node. The flip condition is measured, not aesthetic: if int8 recall@10 on the $2{,}000$-query golden set drops more than $0.3$ points, the node is bought and fp16 stays. Note the golden set's own resolution — at recall $0.87$, standard error is $\sqrt{0.87 \times 0.13/2000} \approx 0.75$ points — so a $0.3$-point int8 effect is inside noise unless queries are paired per-query rather than compared as aggregates. Freshness sensitivity is asymmetric: tier-1's $15\(-minute budget has\)4$ minutes of buffer, so parse queueing doubling from $6$ to $12$ minutes breaks the SLA even though every component is “working”. Finally, the build-versus-buy line: below roughly $500$k documents with space-level ACLs the managed connector wins, and this corpus at $4.2$M documents with $140$k per-document ACLs is nearly an order of magnitude past that line; if Legal dropped the $60$-minute purge-proof requirement, the managed option would deserve re-pricing even at this scale.</p>
+<h3 id="failure-drill-the-connector-that-dies-politely">Failure drill: the connector that dies politely</h3>
+<p>The nastiest failure is an expired OAuth token on a tier-1 policy source: polls return empty, freshness dashboards stay green because nothing is late, and superseded policies keep answering. Detection is the nightly manifest diff — source IDs versus indexed IDs, paging the source owner at drift above \(0.1\%\) — supplemented by a heartbeat expectation per source: a tier-1 source producing zero change events for \(24\) hours during business days is treated as suspect, not quiet. The tombstone verifier gives a second, independent tripwire: sampling \(500\) tombstoned IDs hourly detects a \(1\%\) purge-failure rate with probability \(1-0.99^{500} \approx 99.3\%\) per check, so a single green hour is meaningful evidence. Rollback for a bad index build is the alias swap in reverse: the previous blue/green index keeps serving, the faulty build is quarantined with its manifest, and because landing storage is immutable and content-addressed, the corpus state at any hour can be replayed and bisected by stage. For an ACL leak — a restricted chunk retrievable by the wrong group — the response is harsher: the affected source's chunks are tombstoned wholesale within the hour, the alias rolls back, and re-indexing proceeds only after the ACL snapshot diff is explained, since a confidentiality incident outranks a recall dip.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the two pipeline engineers deliver connectors, immutable landing and quality gates for the six tier-1 sources, with source owners named for each quarantine queue; the gate per source is recall@10 at least \(0.87\), stale citations under \(1\%\) on a \(400\)-answer audit, and tier-1 freshness p95 inside \(15\) minutes. Days 31–60, the same engineers extend to the next tranche of tier-2 sources while the security engineer validates per-chunk ACL filtering and the \(60\)-minute purge proof with Legal; expansion requires the tombstone verifier green seven straight days and manifest drift under \(0.1\%\) nightly. Days 61–90, remaining sources onboard, the platform lead tunes parse spend against the hash-skip rate and decides int8 versus fp16 on paired per-query recall, and the closing gate is all \(38\) sources reconciled, quarantine review holding near \(3\) hours weekly, and a restore drill proving tombstones re-apply before any restored index serves traffic.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Karpukhin et al., “Dense Passage Retrieval for Open-Domain Question Answering” — https://arxiv.org/abs/2004.04906</li>
+<li>Malkov and Yashunin, “Efficient and Robust Approximate Nearest Neighbor Search Using Hierarchical Navigable Small World Graphs” — https://arxiv.org/abs/1603.09320</li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Freshness/deletion SLAs per tier with a verifier — 25 pts</li>
@@ -156,7 +223,7 @@ Parse cost        75,600 x 6 pages = 454k pages/day at $0.0015 = ~$680/day</code
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"We rebuild ingestion on three commitments: immutable raw storage with content hashes so nothing is parsed twice, quality and ACL gates before embedding so bad content never reaches the index, and tombstones as a first-class stream so deletes land in minutes with proof. Tier-1 policy sources go first because they cause the wrong answers. Parsing is the bill — $680 a day before hash-skipping, $240 after. Cutover is source-by-source behind a 0.87 recall gate and under-1% stale citations. A small standard corpus should buy the connector layer; at 4.2M documents with per-document ACLs, owning the pipeline is the cheaper risk."</p></article><nav class='pager'><a href='0025-continuous-learning-from-user-corrections-safely.html'>&larr; Continuous Learning From User Corrections — Safely</a><a class='next' href='0027-cut-llm-inference-cost-70-without-quality-loss.html'>Cut LLM Inference Cost 70% Without Quality Loss &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#architecture-exhibit'>Architecture exhibit</a><a class='toc-3' href='#sizing-and-cost'>Sizing and cost</a><a class='toc-3' href='#freshness-and-deletion'>Freshness and deletion</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#architecture-exhibit'>Architecture exhibit</a><a class='toc-3' href='#sizing-and-cost'>Sizing and cost</a><a class='toc-3' href='#freshness-and-deletion'>Freshness and deletion</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#which-assumptions-the-pipeline-economics-actually-rest-on'>Which assumptions the pipeline economics actually rest on</a><a class='toc-3' href='#failure-drill-the-connector-that-dies-politely'>Failure drill: the connector that dies politely</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

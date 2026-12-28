@@ -4,6 +4,9 @@
 <title>Enterprise Knowledge Search That Cites Its Sources · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="enterprise-knowledge-search-that-cites-its-sources">Enterprise Knowledge Search That Cites Its Sources</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Enterprise Knowledge Search That Cites Its Sources</span></nav><div class='page-meta'>AI Engineering Cases · 1,827 words · ~9 min read</div><article><h1 id="enterprise-knowledge-search-that-cites-its-sources">Enterprise Knowledge Search That Cites Its Sources</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Design search over Confluence, Drive, SharePoint, Slack and tickets for 20,000 employees. Every factual claim must cite a passage the asker is authorised to see; if evidence is weak, say "not found" rather than guess. Constraints: ACLs differ per source and change hourly, p95 answer latency under 4s, corpus 4M documents / 60M chunks, freshness under 15 minutes, no training on employee data.</p>
@@ -89,7 +92,58 @@
 <p><strong>Query path:</strong> Query rewrite (expand acronyms from a company glossary, split multi-part questions) → hybrid retrieval: BM25 top-100 + vector top-100, ACL pre-filter applied <em>inside</em> both indexes (post-filtering leaks via counts and starves results) → reciprocal rank fusion → cross-encoder rerank top-30 to top-8 → parent-section expansion capped at 6,000 context tokens → generation with forced citation format <code>[doc_id:chunk_id]</code> per sentence → verifier: each cited span must entail its sentence (small NLI model); unsupported sentences are deleted or the answer abstains. If top rerank score &lt;0.35 (calibrated), return "not found" plus the 3 closest documents.</p>
 <p><strong>ACL safety:</strong> Permission check repeated at citation-render time against live IdP groups, because index ACLs can be up to 15 min stale; a revoked doc renders as "source unavailable", never its title.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Sources -&gt; connectors -&gt; Kafka -&gt; normalise/chunk/embed
+<figure class="diagram"><svg viewBox="0 0 860 582" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="38" text-anchor="middle">Sources</text>
+<line class="dg-arrow" x1="184" y1="34" x2="232" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="38" text-anchor="middle">connectors</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="38" text-anchor="middle">Kafka</text>
+<line class="dg-arrow" x1="628" y1="34" x2="676" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="38" text-anchor="middle">normalise/chunk/embed</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">[BM25 index] [HNSW vectors]</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">ACL pre-filter ACL pre-filter</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="271" width="122" height="40" rx="10"/>
+<text class="dg-text" x="75" y="296" text-anchor="middle">Query</text>
+<line class="dg-arrow" x1="140" y1="291" x2="188" y2="291" marker-end="url(#ah)"/>
+<rect class="dg-node" x="192" y="271" width="122" height="40" rx="10"/>
+<text class="dg-text" x="252" y="296" text-anchor="middle">rewrite</text>
+<line class="dg-arrow" x1="317" y1="291" x2="365" y2="291" marker-end="url(#ah)"/>
+<rect class="dg-node" x="369" y="266" width="122" height="50" rx="10"/>
+<text class="dg-text" x="430" y="287" text-anchor="middle">hybrid</text>
+<text class="dg-text" x="430" y="304" text-anchor="middle">top-100+100</text>
+<line class="dg-arrow" x1="495" y1="291" x2="543" y2="291" marker-end="url(#ah)"/>
+<rect class="dg-node" x="547" y="271" width="122" height="40" rx="10"/>
+<text class="dg-text" x="608" y="296" text-anchor="middle">RRF</text>
+<line class="dg-arrow" x1="672" y1="291" x2="720" y2="291" marker-end="url(#ah)"/>
+<rect class="dg-node" x="724" y="271" width="122" height="40" rx="10"/>
+<text class="dg-text" x="785" y="296" text-anchor="middle">rerank top-8</text>
+<line class="dg-arrow" x1="430" y1="320" x2="430" y2="354" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="360" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="384" text-anchor="middle">generate cited answer</text>
+<line class="dg-arrow" x1="258" y1="380" x2="306" y2="380" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="360" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="384" text-anchor="middle">NLI verifier</text>
+<line class="dg-arrow" x1="554" y1="380" x2="602" y2="380" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="360" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="384" text-anchor="middle">answer</text>
+<line class="dg-arrow" x1="430" y1="404" x2="430" y2="438" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="444" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="468" text-anchor="middle">unsupported</text>
+<line class="dg-arrow" x1="430" y1="488" x2="430" y2="522" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="528" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="552" text-anchor="middle">delete / abstain</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Sources -&gt; connectors -&gt; Kafka -&gt; normalise/chunk/embed
                                       |
                     +-----------------+-----------------+
                     v                                   v
@@ -101,14 +155,14 @@ Query -&gt; rewrite -&gt; hybrid top-100+100 -&gt; RRF -&gt; rerank top-8
       -&gt; generate cited answer -&gt; NLI verifier -&gt; answer
                                       | unsupported
                                       v
-                              delete / abstain</code></pre>
+                              delete / abstain</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Index size</td><td>60M chunks × 1,024 dims × 1 byte (int8 quantised)</td><td>61 GB vectors; ~180 GB with HNSW graph + BM25</td></tr>
 <tr><td>Embedding backfill</td><td>60M × 512 tok = 30.7B tok at $0.02/1M tok</td><td>~$614 one-off; incremental ~40k docs/day ≈ $6/day</td></tr>
 <tr><td>Query load</td><td>20k staff × 6 queries/day = 120k/day; peak hour 18%</td><td>6 QPS average peak, ~20 QPS burst</td></tr>
-<tr><td>Cost/query</td><td>rerank 30 pairs $0.0004 + LLM 6k in/400 out at $2.50/$10 per 1M</td><td>$0.0004+$0.015+$0.004 ≈ $0.02</td></tr>
-<tr><td>Monthly run cost</td><td>2.6M queries × $0.02 + search cluster + ingestion</td><td>~$52k LLM + ~$18k infra = ~$70k/mo</td></tr>
+<tr><td>Cost/query</td><td>rerank 30 pairs \(0.0004 + LLM 6k in/400 out at\)2.50/$10 per 1M</td><td>\(0.0004+\)0.015+\(0.004 ≈\)0.02</td></tr>
+<tr><td>Monthly run cost</td><td>2.6M queries × $0.02 + search cluster + ingestion</td><td>~\(52k LLM + ~\)18k infra = ~$70k/mo</td></tr>
 <tr><td>Value</td><td>2.6M × 70% accepted × 4 min saved × $60/hr loaded</td><td>~$7.3M/mo gross time value; even at 10% realisation, 10× cost</td></tr>
 </tbody></table></div>
 <p>Latency budget (p95): rewrite 150ms + hybrid retrieval 250ms + rerank 300ms + generation first token 900ms, full answer streamed by 3.5s. Reranking 30 not 100 is what keeps this inside 4s; measured recall@8 drops only 91%→90% (hypothetical eval).</p>
@@ -131,10 +185,24 @@ Query -&gt; rewrite -&gt; hybrid top-100+100 -&gt; RRF -&gt; rerank top-8
 <p><strong>Q: Two sources contradict (old vs new policy).</strong> Prefer newest owner-verified source, surface the conflict explicitly with both citations and dates; never silently merge.</p>
 <p><strong>Q: Reranker is your latency bottleneck at peak.</strong> Distil it, batch pairs, or rerank top-15 for definitional queries; keep top-30 for multi-hop.</p>
 <p><strong>Q: How do you prove no ACL leak to security?</strong> Adversarial eval accounts, canary documents planted per group queried from outside it, and audit logs joining every citation to the asker's groups at render time.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="where-the-economics-and-trust-trade-actually-flip">Where the economics and trust trade actually flip</h3>
+<p>The headline value is so lopsided that ordinary usage error cannot kill this design, but it can kill the verifier. At \(0.02\) per query plus roughly $$18{,}000$ of monthly infrastructure, the all-in unit cost is $$70{,}000/2.6\text{M}=$0.027$. An accepted answer saving four minutes at $$60$ per loaded hour is worth $4/60\times 60=$4$, so break-even acceptance is only $0.027/4=0.67\%$, far below the $70\%$ target. Even if real saving is thirty seconds, not four minutes, value per accepted answer falls to $$0.50$ and break-even acceptance rises merely to $5.4\%$. Usage would have to collapse below about $17{,}500$ accepted answers a month before the platform stopped paying for itself. That robustness is precisely why spending on citation checking is rational: vector-only retrieval saves about $$0.008$ per query, or $$20{,}800$ monthly, while the pilot precision gain from $87\%$ to $96\%$ removes roughly nine unsupported citations per hundred answers. If a bad policy citation creates even $$0.09$ of expected rework, escalation or HR correction — nine cents, since $0.09\times C_{\text{harm}}$ must merely beat the $$0.008$ saving — the verifier already pays. Conversely, if a future corpus is mostly low-stakes engineering notes and measured harm per bad citation genuinely falls under about nine cents, while precision without verification reaches $94\%$, the cheaper path wins and the NLI stage should become sampling rather than a blocking gate.</p>
+<div class="math-display">\[\text{Verifier value}=Q\times \Delta p_{\text{bad}}\times C_{\text{harm}}-Q\times \$0.008\]</div>
+<p>Latency is the sharper constraint. Reranking \(30\) pairs costs \(300\)ms in the budget; reranking all \(100\) fused candidates at the same per-pair rate adds about \(700\)ms and pushes generation start from roughly \(1.6\)s to \(2.3\)s, threatening the \(4\)s p95 once streaming variance is included. If recall@8 from top-30 falls below the \(88\%\) release gate while top-100 restores it above \(90\%\), flip the decision: pay for a distilled reranker or GPU batching rather than accept missed policies. Likewise, raising the abstention threshold from \(0.35\) to \(0.45\) might lift precision, but if abstentions move from \(15\%\) to \(25\%\) of \(120{,}000\) daily queries, another \(12{,}000\) employees a day get no answer; that trade flips when acceptance drops under \(70\%\), even if citations look cleaner.</p>
+<h3 id="pre-mortem-the-revoked-acquisition-folder">Pre-mortem: the revoked acquisition folder</h3>
+<p>Imagine a SharePoint connector silently stops receiving deletion and ACL-change webhooks during a reorganisation. Index ACLs age beyond the promised \(15\) minutes, a restricted acquisition folder remains retrievable by a broad engineering group, and the render-time check passes because Okta group membership itself was expanded by mistake. Detection cannot rely on user complaints. Plant canary documents per sensitive group and query them hourly from outside accounts; any hit is a severity-one alert because the required leak count is \(0\). Track connector lag p95 with warning at \(10\) minutes and paging at \(15\), ACL payload age per source, render-time denial rate, and citation clicks returning “source unavailable.” A denial-rate jump above \(2\%\) of citations, versus a normal baseline under \(0.3\%\), signals stale permissions before employees report it. Rollback is surgical: disable the affected source connector, purge its chunks and cached answers citing its document IDs, force live ACL checks for every citation, and switch generation to abstain when source freshness cannot be proven. Re-enable only after reconciliation crawl diff is zero and the \(500\)-query red-team suite passes again.</p>
+<h3 id="first-ninety-days">First ninety days</h3>
+<p>Days 1–30, the search platform lead ships wiki and tickets only, covering the audited \(80\%\) of demand, with the identity engineer owning Okta group mapping and the security reviewer owning canary documents. Gate: recall@8 at least \(88\%\) on the \(800\)-query set, citation precision at least \(95\%\), p95 under \(4\)s, zero canary leaks for fourteen consecutive days. Days 31–60, the content operations owner adds Drive and SharePoint, deduplicates stale policy copies, and tunes the \(0.35\) abstention threshold by department; gate on acceptance at least \(65\%\) in a \(2{,}000\)-employee pilot and abstention correctness at least \(90\%\). Days 61–90, the product manager expands to all \(20{,}000\) staff only if acceptance reaches \(70\%\), connector lag p95 stays under \(15\) minutes, and cost per accepted answer remains under $$0.05$; otherwise chat indexing waits and effort goes to the failing source.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/1603.09320">Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs</a></li>
+<li><a href="https://arxiv.org/abs/2004.04906">Dense Passage Retrieval for Open-Domain Question Answering</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: ACL pre-filtering, hybrid+rerank, citation verification/abstention, quantified cost/latency, eval gates incl. leak tests. Weak: vector-only diagram, no permissions story, citations as decoration. Closing: "Hybrid retrieval with ACLs inside the index, rerank to eight passages, generate only with entailment-checked citations and abstain below threshold. At 120k queries a day that's ~$70k a month against millions in search time, p95 under four seconds, and zero-leak as a release gate — trust is the product, and citations are how we earn it."</p></article><nav class='pager'><a class='next' href='0002-support-copilot-deflect-tickets-without-angering-customers.html'>Support Copilot: Deflect Tickets Without Angering Customers &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#where-the-economics-and-trust-trade-actually-flip'>Where the economics and trust trade actually flip</a><a class='toc-3' href='#pre-mortem-the-revoked-acquisition-folder'>Pre-mortem: the revoked acquisition folder</a><a class='toc-3' href='#first-ninety-days'>First ninety days</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

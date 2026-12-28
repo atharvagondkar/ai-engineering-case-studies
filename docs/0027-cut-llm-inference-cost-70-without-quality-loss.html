@@ -4,6 +4,9 @@
 <title>Cut LLM Inference Cost 70% Without Quality Loss · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="cut-llm-inference-cost-70-without-quality-loss">Cut LLM Inference Cost 70% Without Quality Loss</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Cut LLM Inference Cost 70% Without Quality Loss</span></nav><div class='page-meta'>AI Engineering Cases · 1,803 words · ~9 min read</div><article><h1 id="cut-llm-inference-cost-70-without-quality-loss">Cut LLM Inference Cost 70% Without Quality Loss</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A B2B SaaS copilot spends <strong>$606k/month</strong> on a frontier model API: 40M requests/month averaging 2,800 input and 450 output tokens. Finance wants a 70% cut (≤$182k/month) within a quarter. Guardrails: audited task success (now 91.2%) drops at most 0.5 points, p95 latency stays &lt;3.5s, top-50 enterprise accounts see no unannounced behaviour change. Two engineers for six weeks; no fine-tuning team.</p>
@@ -86,13 +89,54 @@
 <h2 id="structure">Structure</h2>
 <p>Decompose the bill (input vs output, static vs dynamic) before choosing levers; sequence by savings per engineer-week and reversibility; apply each lever multiplicatively to the <em>remaining</em> bill; gate every lever on stratified evals, never the global average.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Baseline $606k -&gt; context trim -&gt; $522k
+<figure class="diagram"><svg viewBox="0 0 860 572" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Baseline $606k</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">context trim</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">$522k</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">prompt caching (static prefix first)</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">$401k</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">model routing 60% small + escalation</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">$209k</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="290" text-anchor="middle">batch API 20% async</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="290" text-anchor="middle">$188k</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">output caps</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">~$180k (70% cut)</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">Gateway: budgets + cache prefix + router + metering</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="542" text-anchor="middle">Golden set gates every lever, per stratum</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Baseline $606k -&gt; context trim -&gt; $522k
       -&gt; prompt caching (static prefix first) -&gt; $401k
       -&gt; model routing 60% small + escalation -&gt; $209k
       -&gt; batch API 20% async -&gt; $188k
       -&gt; output caps -&gt; ~$180k  (70% cut)
 Gateway: budgets + cache prefix + router + metering
-Golden set gates every lever, per stratum</code></pre>
+Golden set gates every lever, per stratum</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="baseline-decomposition">Baseline decomposition</h3>
 <pre><code>Input   40M x 2,800 tok = 112B tok at $3/1M  = $336k/month
@@ -108,7 +152,7 @@ Total $606k; $0.0152/request; $0.0166 per successful task</code></pre>
 <tr><td>Batch API</td><td>20% async traffic at 50% discount</td><td>$188k</td><td>69%</td></tr>
 <tr><td>Output discipline</td><td>Per-task max-token caps, structured outputs, stop sequences: output −15%</td><td>~$180k</td><td><strong>70%</strong></td></tr>
 </tbody></table></div>
-<p>Check the two big steps. Caching: effective input factor = (500 uncached + 1,600×(0.30 miss + 0.70×0.10 cached price))/2,100 = 1,092/2,100 = 0.52, so input spend falls $252k→$131k. Routing factor = 0.40 stay + 0.60×0.12 small price + 0.60×0.08 escalation = 0.52. The two 0.52s multiply — no single lever gets near 70% alone, and adding percentages would double-count.</p>
+<p>Check the two big steps. Caching: effective input factor = (500 uncached + 1,600×(0.30 miss + 0.70×0.10 cached price))/2,100 = 1,092/2,100 = 0.52, so input spend falls \(252k→\)131k. Routing factor = 0.40 stay + 0.60×0.12 small price + 0.60×0.08 escalation = 0.52. The two 0.52s multiply — no single lever gets near 70% alone, and adding percentages would double-count.</p>
 <h3 id="architecture-and-quality-gates">Architecture and quality gates</h3>
 <p>A gateway owns per-task token budgets, cache-prefix construction (static content first, tenant variables after the cache breakpoint), the router (rules + difficulty classifier), escalation on schema failure, and per-tenant metering. A 5,000-case golden set stratified by task × account tier gates every change; rollout is shadow → 5% → 50% → 100% with automatic rollback if any stratum drops &gt;0.5 points or escalation exceeds 12%. Top-50 accounts (18% of volume) stay pinned to frontier for month one — about $35k/month of foregone routing savings, absorbed because trim and caching apply to them immediately.</p>
 <p><strong>Recommendation:</strong> levers 1–2 in weeks 1–2 (~34% cut, minimal quality risk), routing weeks 3–5, batch/output caps week 6. Landing zone $175–190k; commit to Finance at $190k rather than promising $182k exactly.</p>
@@ -139,10 +183,24 @@ Total $606k; $0.0152/request; $0.0166 per successful task</code></pre>
 </ul>
 <h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
 <p><strong>Quality drops 1.2 points after routing?</strong> Roll back the router threshold by flag to last green config, segment failures: concentrated in one task → that task leaves the routed slice; spread evenly → move threshold until escalation absorbs the hard tail. The 0.5-point guardrail is a hard gate.</p>
-<p><strong>Why not just negotiate?</strong> A 25% discount gives $454k, not $182k. Architecture gets 70%; negotiation then applies to the remainder.</p>
+<p><strong>Why not just negotiate?</strong> A 25% discount gives \(454k, not\)182k. Architecture gets 70%; negotiation then applies to the remainder.</p>
 <p><strong>Stop prompt re-inflation?</strong> Gateway-enforced per-task token budgets plus monthly cost-per-successful-task per team; breaches need an eval-backed exception.</p>
 <p><strong>Cache hit rate only 40%?</strong> Caching factor becomes (500+1,600×0.64)/2,100 = 0.73; bill lands ~$215k. Audit prefix construction first — variable content creeping above the breakpoint is the usual cause.</p>
 <p><strong>Report to Finance?</strong> Cost per successful task by segment, volume/mix shown separately so growth is not mistaken for inefficiency.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="stress-testing-the-waterfall-lever-by-lever">Stress-testing the waterfall, lever by lever</h3>
+<p>The landing zone of roughly $$180$k rests on two factors near $0.52$ multiplying together, so small misses compound rather than average out. Cache hit rate is the most fragile input: the follow-up already shows $40\%\(hits landing near\)$215$k, which implies each point of hit rate is worth roughly $($215\mathrm{k}-$180\mathrm{k})/30 \approx $1.2$k monthly. Finance's ceiling of $$182$k therefore needs hit rate to stay within about two points of the assumed $70\%$ — a prefix-layout regression that drops hits to $60\%$ pushes the bill toward $$192$k and the $70\%$ promise fails even though every other lever delivered. Routing share is next: moving from $60\%$ routed to $45\%$ changes the routing factor from $0.52$ to $0.55 + 0.45 \times 0.12 + 0.45 \times 0.08 = 0.64\(, a\)23\%$ larger post-routing bill, taking the final figure from about $$180$k to roughly $$215$k before batch and output caps partially compensate. Escalation behaves similarly but more quietly: at $8\%$ of routed requests the double-pay term is $0.60 \times 0.08 = 0.048$ of the bill; at $20\%\(escalation it is\)0.12$, adding back about $7\%$ of pre-routing spend, near $$28$k monthly. The combined flip condition can be written directly:</p>
+<div class="math-display">\[\text{final} \approx \$606\mathrm{k} \times f_{\mathrm{trim}} \times f_{\mathrm{cache}}(h) \times f_{\mathrm{route}}(s,e) \times f_{\mathrm{batch}} \times f_{\mathrm{output}} \le \$182\mathrm{k}\]</div>
+<p>Output growth is the slow leak: output is \(45\%\) of baseline spend at \(450\) tokens, so if product changes push average output to \(600\) tokens, output spend rises a third and adds roughly $$40$k monthly after the other levers — enough to erase the margin. Conversely, if a single task exceeds $15$M stable requests monthly, distillation flips from alternate to recommendation, because GPU-hour pricing then beats even the small-model API price.</p>
+<h3 id="pre-mortem-the-month-the-bill-came-back">Pre-mortem: the month the bill came back</h3>
+<p>Imagine a prompt-template change by a feature team inserts a per-tenant variable above the cache breakpoint. Hit rate collapses from \(70\%\) to single digits within a day, the small model starts failing schema checks on the longer uncached prompts, escalation climbs past \(12\%\), and the monthly bill annualises back toward $$350$k before Finance notices. Detection must be hourly, not monthly: cache hit rate by task with an alert below $55\%$ sustained for two hours; escalation rate above $12\%$ triggering automatic router-threshold rollback to the last green config; cost per successful task by segment on a daily dashboard with a $15\%$ week-over-week alarm; and token-budget violations in the gateway logged as deploy-blocking warnings for the owning team. Rollback is configuration, not code: restore the previous prefix layout from the gateway's versioned templates, pin the affected tasks to frontier if quality strata dropped more than $0.5$ points, and replay the golden set before re-enabling routing. The incident review then adds a CI check that renders prompts for two tenants and diffs the prefix above the breakpoint, so the failure class — not just the instance — is closed.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the two engineers ship context trimming and prompt caching behind the gateway, the product manager pins top-50 accounts to frontier, and the gate is a verified \(34\%\) cut with cache hit rate at least \(65\%\) and no stratum of the \(5{,}000\)-case golden set down more than \(0.5\) points. Days 31–60, the ML engineer tunes the difficulty router and escalation path, support operations monitors extraction errors landing in CRM fields, and routing expands from shadow to \(50\%\) only while escalation stays under \(12\%\) and audited task success holds within \(0.5\) points of \(91.2\%\). Days 61–90, the platform engineer enables batch for the \(20\%\) async slice and per-task output caps, Finance receives cost-per-successful-task reporting by segment, and the closing gate is a full month at or under $$190$k with a written plan for the distillation decision if any task crosses $15$M monthly requests.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Chen, Zaharia and Zou, “FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance” — https://arxiv.org/abs/2305.05176</li>
+<li>Gim et al., “Prompt Cache: Modular Attention Reuse for Low-Latency Inference” — https://arxiv.org/abs/2311.04934</li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Bill decomposed input/output, static/dynamic before levers — 20 pts</li>
@@ -154,7 +212,7 @@ Total $606k; $0.0152/request; $0.0166 per successful task</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"The bill is 45% output tokens and two-thirds static prompt, so we attack structure, not the model: trim context, cache the static prefix at a 70% hit rate, route the easy 60% to a small model with escalation for the hard tail, batch the async fifth, cap outputs. Multiplied through, $606k becomes about $180k — Finance's 70% — each lever gated on a stratified eval with automatic rollback past a half-point quality drop. Distillation and self-hosting win later at stable high volume; today they are slower and riskier than routing."</p></article><nav class='pager'><a href='0026-data-pipeline-for-a-rag-corpus-that-stays-clean.html'>&larr; Data Pipeline for a RAG Corpus That Stays Clean</a><a class='next' href='0028-model-router-right-model-for-every-request.html'>Model Router: Right Model for Every Request &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#baseline-decomposition'>Baseline decomposition</a><a class='toc-3' href='#savings-waterfall'>Savings waterfall</a><a class='toc-3' href='#architecture-and-quality-gates'>Architecture and quality gates</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#baseline-decomposition'>Baseline decomposition</a><a class='toc-3' href='#savings-waterfall'>Savings waterfall</a><a class='toc-3' href='#architecture-and-quality-gates'>Architecture and quality gates</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#stress-testing-the-waterfall-lever-by-lever'>Stress-testing the waterfall, lever by lever</a><a class='toc-3' href='#pre-mortem-the-month-the-bill-came-back'>Pre-mortem: the month the bill came back</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

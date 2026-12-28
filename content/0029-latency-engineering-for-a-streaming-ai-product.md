@@ -95,6 +95,29 @@ Measure TTFT at the client (real-user monitoring); server-side timings systemati
 **Mobile on poor networks?** Adaptive: shorter answers, smaller first chunk, resumable streams with sequence numbers so a dropped connection does not restart generation (and re-billing).
 **Cost of the latency programme?** +20% capacity, +15% draft-model capacity, −35% token spend from routing → net roughly −5% cost/session at target latency.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### The 750ms budget under less friendly assumptions
+
+The stage budget sums to $750$ms against an $800$ms target, leaving only $50$ms of slack, so each assumption deserves a stress test. Prefill is budgeted at $380$ms assuming $1{,}700$ of $2{,}400$ input tokens are cache hits and only $700$ prefill fresh. If cache hit rate on the static prefix falls to $50\%$ — a template change, a new tenant cohort — fresh prefill rises to about $1{,}550$ tokens, and at the assumed $9{,}000$ tok/s effective rate pure compute goes from $78$ms to $172$ms; under peak queueing the observed multiplier was far worse, so budget prefill nearer $600$ms and TTFT p95 lands around $970$ms, missing target. Queueing is similarly brittle: the $60$ms admission budget assumes batch traffic is shed at peak, but with peak:mean at $4{:}1$, one unshed batch tenant can reintroduce head-of-line blocking and add hundreds of milliseconds to interactive p95 while p50 barely moves. Small-model routing carries the average: $55\%$ of requests at roughly $250$ms TTFT pull the blended distribution down, but p95 is determined by the large-model tail, so if the easy slice shrinks from $55\%$ to $35\%$ as users attempt harder writing tasks, p95 is set entirely by the $65\%$ large-model path and the budget must hold there unaided. Decode maths has its own flip: speculative decoding at $65\%$ acceptance of $4$ draft tokens yields the claimed $\sim1.8\times$ speedup, but expected tokens per verification step scale as:
+
+$$E[\text{tokens}] = \frac{1-\alpha^{5}}{1-\alpha},\quad \alpha=0.65 \Rightarrow \approx 2.6;\quad \alpha=0.40 \Rightarrow \approx 1.6$$
+
+so if acceptance drops to $40\%$ on a new domain, effective decode falls from about $75$ tok/s toward $55$ tok/s, inter-token p95 climbs back above $50$ms, and the draft model's $15\%$ capacity cost stops paying for itself. Cost sensitivity closes the loop: provisioned capacity $+20\%$ and draft capacity $+15\%$ are funded by $-35\%$ token spend from routing, so if the easy slice shrinks, both the latency and the cost case degrade together — the programme flips to self-hosting only when sustained volume lets you control batching without idle GPUs at $4{:}1$ peak ratios.
+
+### Pre-mortem: fast first token, frozen stream
+
+A realistic failure is buffering introduced by a proxy or framework upgrade: TTFT dashboards stay green because the first token flushes, then tokens arrive in $500$ms clumps, and users report the product “hangs mid-sentence”. Detection needs client-side truth: real-user monitoring reporting inter-token p95 by region, stall count per answer (gaps above $200$ms), and time-to-first-substantive-token, with alerts when stall rate exceeds $2\%$ of sessions in any region or inter-token p95 exceeds $50$ms for fifteen minutes. A token-timestamp probe through the full chain runs continuously so buffering is caught by synthetic traffic before users file reports. Rollback is to pin the previous proxy/framework configuration, disable the offending compression or buffering middleware by flag, and if the cause is provider-side queueing at peak, shed batch traffic and shift the easy slice further toward the small model until p95 recovers. Retries are explicitly not the remedy: retrying a slow stream doubles load at exactly the peak that caused the stall, so the runbook caps hedging and prefers honest degradation — shorter answers, smaller model — over duplicated generation.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the client engineer ships connection reuse and incremental rendering while the backend engineer parallelises retrieval with auth and profile fetch; the gate is TTFT p95 from $4.6$s toward $3.4$s in real-user monitoring, reported by region, with no quality movement on the stratified eval. Days 31–60, the ML platform engineer enables prompt caching of the $1{,}700$-token prefix and small-model routing for the measured easy slice, the product manager watches churn-correlated tail metrics rather than averages, and expansion requires cache hit rate and easy-slice share tracked daily, TTFT p95 near $1.1$s, and cost per session inside the $+25\%$ envelope. Days 61–90, the infrastructure lead adds provisioned peak capacity and speculative decoding, support operations monitors stall complaints per region, and the closing gate is TTFT p95 under $800$ms and inter-token p95 under $50$ms for seven consecutive days in all three regions, with a game-day proving batch shedding protects interactive latency at $4{:}1$ peak.
+
+### Sources
+
+- Leviathan, Kalman and Matias, “Fast Inference from Transformers via Speculative Decoding” — https://arxiv.org/abs/2211.17192
+- Yu et al., “Orca: A Distributed Serving System for Transformer-Based Generative Models” — https://arxiv.org/abs/2206.04677
+
 ## Rubric
 
 - Stage-by-stage p95 budget summing under target — 25 pts

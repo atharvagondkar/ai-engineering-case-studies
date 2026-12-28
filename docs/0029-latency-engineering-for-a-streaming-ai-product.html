@@ -4,6 +4,9 @@
 <title>Latency Engineering for a Streaming AI Product · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="latency-engineering-for-a-streaming-ai-product">Latency Engineering for a Streaming AI Product</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Latency Engineering for a Streaming AI Product</span></nav><div class='page-meta'>AI Engineering Cases · 2,124 words · ~11 min read</div><article><h1 id="latency-engineering-for-a-streaming-ai-product">Latency Engineering for a Streaming AI Product</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A consumer AI writing assistant streams answers token-by-token. Users churn when the first token is slow: currently <strong>TTFT (time to first token) p50 1.9s, p95 4.6s</strong>; inter-token latency p95 90ms makes text stutter; full answer (avg 380 output tokens) takes ~9s p50. Targets: TTFT p95 &lt;800ms, inter-token p95 &lt;50ms, no quality drop &gt;0.3 points, infra cost +≤25%. Traffic 6M sessions/day, peak:mean 4:1, users in 3 regions, prompt averages 2,400 input tokens including retrieval.</p>
@@ -86,12 +89,41 @@
 <h2 id="structure">Structure</h2>
 <p>Budget TTFT by stage with p95 allocations that sum under 800ms; attack the largest stage first (prefill), then queueing, then retrieval; treat tail latency (p95/p99) as the product, since churn correlates with the worst sessions; verify with real-user monitoring by region, not synthetic pings.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Client -&gt; edge (conn. reuse) -&gt; retrieval + auth (parallel)
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Client</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">edge (conn. reuse)</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">retrieval + auth (parallel)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">admission control (interactive pool reserved)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">prefill (cached static prefix; small model if easy)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="290" text-anchor="middle">first token flush</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="290" text-anchor="middle">SSE stream (25ms render coalesce)</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">Decode: continuous batching + speculative decoding</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">TTFT spans reported by region x tier x cache hit/miss</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Client -&gt; edge (conn. reuse) -&gt; retrieval + auth (parallel)
       -&gt; admission control (interactive pool reserved)
       -&gt; prefill (cached static prefix; small model if easy)
       -&gt; first token flush -&gt; SSE stream (25ms render coalesce)
 Decode: continuous batching + speculative decoding
-TTFT spans reported by region x tier x cache hit/miss</code></pre>
+TTFT spans reported by region x tier x cache hit/miss</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="latency-budget-exhibit-p95-ms">Latency budget exhibit (p95, ms)</h3>
 <div class='table-wrap'><table><thead><tr><th>Stage</th><th>Today</th><th>Budget</th><th>How</th></tr></thead><tbody>
@@ -138,6 +170,20 @@ TTFT spans reported by region x tier x cache hit/miss</code></pre>
 <p><strong>Quality guardrail for small-model routing?</strong> Stratified eval per task; easy slice defined by measured equality, not intuition; automatic escalation if verifier fails.</p>
 <p><strong>Mobile on poor networks?</strong> Adaptive: shorter answers, smaller first chunk, resumable streams with sequence numbers so a dropped connection does not restart generation (and re-billing).</p>
 <p><strong>Cost of the latency programme?</strong> +20% capacity, +15% draft-model capacity, −35% token spend from routing → net roughly −5% cost/session at target latency.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="the-750ms-budget-under-less-friendly-assumptions">The 750ms budget under less friendly assumptions</h3>
+<p>The stage budget sums to \(750\)ms against an \(800\)ms target, leaving only \(50\)ms of slack, so each assumption deserves a stress test. Prefill is budgeted at \(380\)ms assuming \(1{,}700\) of \(2{,}400\) input tokens are cache hits and only \(700\) prefill fresh. If cache hit rate on the static prefix falls to \(50\%\) — a template change, a new tenant cohort — fresh prefill rises to about \(1{,}550\) tokens, and at the assumed \(9{,}000\) tok/s effective rate pure compute goes from \(78\)ms to \(172\)ms; under peak queueing the observed multiplier was far worse, so budget prefill nearer \(600\)ms and TTFT p95 lands around \(970\)ms, missing target. Queueing is similarly brittle: the \(60\)ms admission budget assumes batch traffic is shed at peak, but with peak:mean at \(4{:}1\), one unshed batch tenant can reintroduce head-of-line blocking and add hundreds of milliseconds to interactive p95 while p50 barely moves. Small-model routing carries the average: \(55\%\) of requests at roughly \(250\)ms TTFT pull the blended distribution down, but p95 is determined by the large-model tail, so if the easy slice shrinks from \(55\%\) to \(35\%\) as users attempt harder writing tasks, p95 is set entirely by the \(65\%\) large-model path and the budget must hold there unaided. Decode maths has its own flip: speculative decoding at \(65\%\) acceptance of \(4\) draft tokens yields the claimed \(\sim1.8\times\) speedup, but expected tokens per verification step scale as:</p>
+<div class="math-display">\[E[\text{tokens}] = \frac{1-\alpha^{5}}{1-\alpha},\quad \alpha=0.65 \Rightarrow \approx 2.6;\quad \alpha=0.40 \Rightarrow \approx 1.6\]</div>
+<p>so if acceptance drops to \(40\%\) on a new domain, effective decode falls from about \(75\) tok/s toward \(55\) tok/s, inter-token p95 climbs back above \(50\)ms, and the draft model's \(15\%\) capacity cost stops paying for itself. Cost sensitivity closes the loop: provisioned capacity \(+20\%\) and draft capacity \(+15\%\) are funded by \(-35\%\) token spend from routing, so if the easy slice shrinks, both the latency and the cost case degrade together — the programme flips to self-hosting only when sustained volume lets you control batching without idle GPUs at \(4{:}1\) peak ratios.</p>
+<h3 id="pre-mortem-fast-first-token-frozen-stream">Pre-mortem: fast first token, frozen stream</h3>
+<p>A realistic failure is buffering introduced by a proxy or framework upgrade: TTFT dashboards stay green because the first token flushes, then tokens arrive in \(500\)ms clumps, and users report the product “hangs mid-sentence”. Detection needs client-side truth: real-user monitoring reporting inter-token p95 by region, stall count per answer (gaps above \(200\)ms), and time-to-first-substantive-token, with alerts when stall rate exceeds \(2\%\) of sessions in any region or inter-token p95 exceeds \(50\)ms for fifteen minutes. A token-timestamp probe through the full chain runs continuously so buffering is caught by synthetic traffic before users file reports. Rollback is to pin the previous proxy/framework configuration, disable the offending compression or buffering middleware by flag, and if the cause is provider-side queueing at peak, shed batch traffic and shift the easy slice further toward the small model until p95 recovers. Retries are explicitly not the remedy: retrying a slow stream doubles load at exactly the peak that caused the stall, so the runbook caps hedging and prefers honest degradation — shorter answers, smaller model — over duplicated generation.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the client engineer ships connection reuse and incremental rendering while the backend engineer parallelises retrieval with auth and profile fetch; the gate is TTFT p95 from \(4.6\)s toward \(3.4\)s in real-user monitoring, reported by region, with no quality movement on the stratified eval. Days 31–60, the ML platform engineer enables prompt caching of the \(1{,}700\)-token prefix and small-model routing for the measured easy slice, the product manager watches churn-correlated tail metrics rather than averages, and expansion requires cache hit rate and easy-slice share tracked daily, TTFT p95 near \(1.1\)s, and cost per session inside the \(+25\%\) envelope. Days 61–90, the infrastructure lead adds provisioned peak capacity and speculative decoding, support operations monitors stall complaints per region, and the closing gate is TTFT p95 under \(800\)ms and inter-token p95 under \(50\)ms for seven consecutive days in all three regions, with a game-day proving batch shedding protects interactive latency at \(4{:}1\) peak.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Leviathan, Kalman and Matias, “Fast Inference from Transformers via Speculative Decoding” — https://arxiv.org/abs/2211.17192</li>
+<li>Yu et al., “Orca: A Distributed Serving System for Transformer-Based Generative Models” — https://arxiv.org/abs/2206.04677</li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Stage-by-stage p95 budget summing under target — 25 pts</li>
@@ -149,7 +195,7 @@ TTFT spans reported by region x tier x cache hit/miss</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"TTFT p95 is 4.6 seconds and tracing says prefill and queueing are 3.5 of them. We budget every stage to sum under 800 milliseconds: connection reuse and in-region retrieval, parallelising what was serial, caching the 1,700-token static prefix so only 700 tokens prefill fresh, routing the easy 55% to a small model, and provisioned capacity so peak queueing stops eating the budget. Speculative decoding fixes inter-token stutter. Net cost per session is flat to slightly down because routing savings pay for the capacity. We verify at the client, per region, at p95 — not with server pings."</p></article><nav class='pager'><a href='0028-model-router-right-model-for-every-request.html'>&larr; Model Router: Right Model for Every Request</a><a class='next' href='0030-self-hosting-llms-quantisation-batching-gpu-economics.html'>Self-Hosting LLMs: Quantisation, Batching, GPU Economics &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#latency-budget-exhibit-p95-ms'>Latency budget exhibit (p95, ms)</a><a class='toc-3' href='#why-prefill-dominates-and-the-maths-of-fixing-it'>Why prefill dominates, and the maths of fixing it</a><a class='toc-3' href='#architecture'>Architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#latency-budget-exhibit-p95-ms'>Latency budget exhibit (p95, ms)</a><a class='toc-3' href='#why-prefill-dominates-and-the-maths-of-fixing-it'>Why prefill dominates, and the maths of fixing it</a><a class='toc-3' href='#architecture'>Architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#the-750ms-budget-under-less-friendly-assumptions'>The 750ms budget under less friendly assumptions</a><a class='toc-3' href='#pre-mortem-fast-first-token-frozen-stream'>Pre-mortem: fast first token, frozen stream</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

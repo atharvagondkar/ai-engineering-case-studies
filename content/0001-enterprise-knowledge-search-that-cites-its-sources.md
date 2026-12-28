@@ -89,6 +89,31 @@ Post-filtering ACLs (leaks existence, empty results); chunking tables/code into 
 **Q: Reranker is your latency bottleneck at peak.** Distil it, batch pairs, or rerank top-15 for definitional queries; keep top-30 for multi-hop.
 **Q: How do you prove no ACL leak to security?** Adversarial eval accounts, canary documents planted per group queried from outside it, and audit logs joining every citation to the asker's groups at render time.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Where the economics and trust trade actually flip
+
+The headline value is so lopsided that ordinary usage error cannot kill this design, but it can kill the verifier. At $0.02$ per query plus roughly $\$18{,}000$ of monthly infrastructure, the all-in unit cost is $\$70{,}000/2.6\text{M}=\$0.027$. An accepted answer saving four minutes at $\$60$ per loaded hour is worth $4/60\times 60=\$4$, so break-even acceptance is only $0.027/4=0.67\%$, far below the $70\%$ target. Even if real saving is thirty seconds, not four minutes, value per accepted answer falls to $\$0.50$ and break-even acceptance rises merely to $5.4\%$. Usage would have to collapse below about $17{,}500$ accepted answers a month before the platform stopped paying for itself. That robustness is precisely why spending on citation checking is rational: vector-only retrieval saves about $\$0.008$ per query, or $\$20{,}800$ monthly, while the pilot precision gain from $87\%$ to $96\%$ removes roughly nine unsupported citations per hundred answers. If a bad policy citation creates even $\$0.09$ of expected rework, escalation or HR correction — nine cents, since $0.09\times C_{\text{harm}}$ must merely beat the $\$0.008$ saving — the verifier already pays. Conversely, if a future corpus is mostly low-stakes engineering notes and measured harm per bad citation genuinely falls under about nine cents, while precision without verification reaches $94\%$, the cheaper path wins and the NLI stage should become sampling rather than a blocking gate.
+
+$$
+\text{Verifier value}=Q\times \Delta p_{\text{bad}}\times C_{\text{harm}}-Q\times \$0.008
+$$
+
+Latency is the sharper constraint. Reranking $30$ pairs costs $300$ms in the budget; reranking all $100$ fused candidates at the same per-pair rate adds about $700$ms and pushes generation start from roughly $1.6$s to $2.3$s, threatening the $4$s p95 once streaming variance is included. If recall@8 from top-30 falls below the $88\%$ release gate while top-100 restores it above $90\%$, flip the decision: pay for a distilled reranker or GPU batching rather than accept missed policies. Likewise, raising the abstention threshold from $0.35$ to $0.45$ might lift precision, but if abstentions move from $15\%$ to $25\%$ of $120{,}000$ daily queries, another $12{,}000$ employees a day get no answer; that trade flips when acceptance drops under $70\%$, even if citations look cleaner.
+
+### Pre-mortem: the revoked acquisition folder
+
+Imagine a SharePoint connector silently stops receiving deletion and ACL-change webhooks during a reorganisation. Index ACLs age beyond the promised $15$ minutes, a restricted acquisition folder remains retrievable by a broad engineering group, and the render-time check passes because Okta group membership itself was expanded by mistake. Detection cannot rely on user complaints. Plant canary documents per sensitive group and query them hourly from outside accounts; any hit is a severity-one alert because the required leak count is $0$. Track connector lag p95 with warning at $10$ minutes and paging at $15$, ACL payload age per source, render-time denial rate, and citation clicks returning “source unavailable.” A denial-rate jump above $2\%$ of citations, versus a normal baseline under $0.3\%$, signals stale permissions before employees report it. Rollback is surgical: disable the affected source connector, purge its chunks and cached answers citing its document IDs, force live ACL checks for every citation, and switch generation to abstain when source freshness cannot be proven. Re-enable only after reconciliation crawl diff is zero and the $500$-query red-team suite passes again.
+
+### First ninety days
+
+Days 1–30, the search platform lead ships wiki and tickets only, covering the audited $80\%$ of demand, with the identity engineer owning Okta group mapping and the security reviewer owning canary documents. Gate: recall@8 at least $88\%$ on the $800$-query set, citation precision at least $95\%$, p95 under $4$s, zero canary leaks for fourteen consecutive days. Days 31–60, the content operations owner adds Drive and SharePoint, deduplicates stale policy copies, and tunes the $0.35$ abstention threshold by department; gate on acceptance at least $65\%$ in a $2{,}000$-employee pilot and abstention correctness at least $90\%$. Days 61–90, the product manager expands to all $20{,}000$ staff only if acceptance reaches $70\%$, connector lag p95 stays under $15$ minutes, and cost per accepted answer remains under $\$0.05$; otherwise chat indexing waits and effort goes to the failing source.
+
+### Sources
+
+- [Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs](https://arxiv.org/abs/1603.09320)
+- [Dense Passage Retrieval for Open-Domain Question Answering](https://arxiv.org/abs/2004.04906)
+
 ## Rubric and 60–90s closing
 
 Strong: ACL pre-filtering, hybrid+rerank, citation verification/abstention, quantified cost/latency, eval gates incl. leak tests. Weak: vector-only diagram, no permissions story, citations as decoration. Closing: "Hybrid retrieval with ACLs inside the index, rerank to eight passages, generate only with entailment-checked citations and abstain below threshold. At 120k queries a day that's ~$70k a month against millions in search time, p95 under four seconds, and zero-leak as a release gate — trust is the product, and citations are how we earn it."

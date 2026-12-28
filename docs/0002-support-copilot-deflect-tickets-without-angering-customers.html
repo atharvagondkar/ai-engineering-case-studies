@@ -4,6 +4,9 @@
 <title>Support Copilot: Deflect Tickets Without Angering Customers · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="support-copilot-deflect-tickets-without-angering-customers">Support Copilot: Deflect Tickets Without Angering Customers</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Support Copilot: Deflect Tickets Without Angering Customers</span></nav><div class='page-meta'>AI Engineering Cases · 1,270 words · ~6 min read</div><article><h1 id="support-copilot-deflect-tickets-without-angering-customers">Support Copilot: Deflect Tickets Without Angering Customers</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A B2B SaaS with 90,000 tickets/month, median first response 6 hours, cost per resolved ticket $18. Build an AI copilot that resolves routine tickets autonomously and drafts replies for agents on the rest. Constraints: CSAT must not drop below current 4.4/5, no autonomous refunds above $50, no account changes without identity verification, full audit trail, GDPR deletion honoured.</p>
@@ -90,7 +93,27 @@
 <p><strong>Escalation triggers:</strong> confidence &lt;0.75, negative sentiment spike, second failed attempt, customer asks for human, any legal/threat keywords. Escalation carries a structured handoff summary so the customer never repeats themselves — the single biggest CSAT protector.</p>
 <p><strong>Feedback loop:</strong> agents rate drafts (accept/edit/reject); edits become training/eval data weekly. Autonomous replies sampled 5% for human QA.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Ticket -&gt; triage classifier (intent/sentiment/risk)
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Ticket</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">triage classifier (intent/sentiment/risk)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">[How-to] [Action] [Complex] [Low conf./angry]</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">RAG reply tool agent agent draft human handoff</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">citations +confirm +context +summary</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">CSAT / reopen / QA sampling loop</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Ticket -&gt; triage classifier (intent/sentiment/risk)
               |
    +----------+-----------+----------------+
    v          v           v                v
@@ -100,15 +123,15 @@ RAG reply tool agent agent draft    human handoff
    |          |           |                |
    +----------+-----------+----------------+
               v
-     CSAT / reopen / QA sampling loop</code></pre>
+     CSAT / reopen / QA sampling loop</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Addressable volume</td><td>90k × (30% how-to + 20% billing + half of access)</td><td>~52k tickets/mo candidates</td></tr>
 <tr><td>Autonomous target</td><td>35% of 90k</td><td>31.5k resolutions/mo</td></tr>
 <tr><td>Gross saving</td><td>31.5k × $18</td><td>$567k/mo</td></tr>
-<tr><td>AI cost</td><td>90k triage ($0.002) + 52k generations ($0.03) + drafts 58k ($0.02)</td><td>~$2.9k/mo inference; ~$25k with infra/QA tooling</td></tr>
+<tr><td>AI cost</td><td>90k triage (\(0.002) + 52k generations (\)0.03) + drafts 58k ($0.02)</td><td>~\(2.9k/mo inference; ~\)25k with infra/QA tooling</td></tr>
 <tr><td>Agent time saved</td><td>58k assisted × 25% × 9 min handle</td><td>~2,175 hrs/mo ≈ 14 FTE redeployed</td></tr>
-<tr><td>Break-even deflection</td><td>$25k ÷ $18</td><td>1,389 tickets/mo = 1.5% — economics are not the risk; CSAT is</td></tr>
+<tr><td>Break-even deflection</td><td>\(25k ÷\)18</td><td>1,389 tickets/mo = 1.5% — economics are not the risk; CSAT is</td></tr>
 </tbody></table></div>
 <p>Latency: chat first token &lt;1.5s (streaming), email reply &lt;2 min. Confidence calibration matters more than raw accuracy: at threshold 0.75 hypothetical precision on autonomous sends is 96%, recall 61% of candidates — deliberately conservative; lowering to 0.6 gains 6 points of deflection but precision falls to 91%, and each bad autonomous reply costs ~3× a normal ticket in rework and churn risk.</p>
 <p>Rollout: shadow mode 2 weeks (drafts unseen, compare to agent sends) → autonomous on how-to only, 10% traffic → expand by intent when CSAT and reopen rate (guardrail: &lt;8% reopen within 72h) hold for 2 weeks each.</p>
@@ -132,10 +155,24 @@ RAG reply tool agent agent draft    human handoff
 <p><strong>Q: Spanish CSAT lags English.</strong> Per-language thresholds and eval sets; do not launch a language on English evals translated.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Rollout exhibit: week 1-2 shadow, week 3-4 how-to autonomy at 10%, week 5-8 billing/access if reopen rate stays under 8% and CSAT within 0.05 of baseline. Each expansion needs 2,000 autonomous resolutions minimum so CSAT confidence intervals are roughly ±0.06 stars; smaller samples cannot distinguish harm from noise, so intent launches are sequenced by volume, not enthusiasm.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="threshold-arithmetic-not-deflection-vanity">Threshold arithmetic, not deflection vanity</h3>
+<p>Start with the uncomfortable comparison. Moving the autonomy threshold from \(0.75\) down to \(0.60\) gains six deflection points. On \(90{,}000\) monthly tickets that is \(5{,}400\) extra autonomous resolutions, nominally worth $5{,}400\times $18=$97{,}200$ before AI cost. But precision falls from $96\%$ to $91\%$, so the incremental bad replies are not merely $9\%$ of the new slice; the whole autonomous pool gets worse. If autonomous volume rises from $31{,}500$ to $36{,}900$, expected bad sends rise from $1{,}260$ to $3{,}321$, an increase of $2{,}061$. Each bad reply was assumed to cost about three normal tickets, or $$54$, in rework and churn risk, giving $$111{,}294$ of expected harm — already more than the gross saving. The flip point is therefore measurable: lowering the threshold wins only if true harm per bad autonomous reply is under $$97{,}200/2{,}061\approx $47$, or if precision at $0.60$ can be held at roughly $93\%$ or better through better retrieval. For billing intents involving money, harm plausibly exceeds $$47$; for password-reset how-tos it may not, which argues for per-intent thresholds rather than one global dial.</p>
+<div class="math-display">\[\Delta \text{value}=5{,}400\times \$18-2{,}061\times C_{\text{bad}}\]</div>
+<p>Ticket mix is the second sensitivity. Candidates are \(52{,}000\) because how-to, billing and half of access total about \(58\%\) of volume. If a product outage shifts mix so complex tickets rise from \(20\%\) to \(35\%\) and candidates fall to \(38{,}000\), holding \(35\%\) overall deflection would require resolving \(83\%\) of candidates autonomously, far beyond the \(61\%\) recall implied at threshold \(0.75\). The honest response is to lower the deflection forecast to about \(26\%\), not loosen confidence. Economics still survive: break-even is \(1{,}389\) tickets, only \(1.5\%\) deflection. CSAT is the binding constraint, and a \(0.2\)-star fall on a \(4.4\) baseline should override any saving claim.</p>
+<h3 id="drill-a-wrong-refund-policy-goes-autonomous">Drill: a wrong refund policy goes autonomous</h3>
+<p>Suppose the help centre updates refund eligibility, but macro retrieval still surfaces last quarter's resolved-ticket macro promising refunds the new policy forbids. The bot cites a real passage, sounds confident, and customers screenshot inconsistent promises. Detection: sample autonomous replies at \(5\%\) normally, but alert when QA failure exceeds \(2\%\) in any intent over a rolling \(500\) sends, reopen rate within \(72\) hours exceeds \(8\%\), or refund-tool attempts spike \(50\%\) above the seven-day median. Version every cited article and dashboard answers by article version, so a stale version still generating traffic after its retirement date is visible within an hour. Rollback: the support operations lead flips billing to draft-only using the per-intent kill switch, purges macros older than the policy effective date, and replays the last \(1{,}000\) billing tickets in shadow. Agents receive a correction macro for affected customers; autonomy resumes only after \(2{,}000\) shadow drafts show precision back at \(96\%\) and CSAT within \(0.05\) of baseline.</p>
+<h3 id="operating-sequence">Operating sequence</h3>
+<p>Days 1–30, the ML engineer and support QA lead run shadow mode, calibrate confidence by intent and language, and label reopen outcomes; gate: no intent enters autonomy unless precision at its chosen threshold is at least \(95\%\) on at least \(2{,}000\) examples. Days 31–60, the product manager enables how-to autonomy for \(10\%\) of traffic while the integrations engineer proves idempotency on password reset and invoice resend; gate: CSAT at least \(4.35\), reopen under \(8\%\), zero duplicate tool actions. Days 61–90, billing and access expand intent by intent, owned by support operations, with Spanish and German thresholds set separately; gate: \(35\%\) deflection is pursued only while CSAT stays at or above \(4.4\) and QA failure stays under \(2\%\), otherwise the quarter ends at lower deflection with trust intact.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2005.11401">Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</a></li>
+<li><a href="https://arxiv.org/abs/1706.04599">On Calibration of Modern Neural Networks</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: triage + confidence gating, tool caps in code, handoff quality, reopen-rate guardrail, phased rollout. Weak: "RAG chatbot" with no escalation or action safety. Closing: "Classify first, automate only high-confidence routine intents with capped, confirmed tool actions, draft everything else, and make escaping to a human effortless with full context. That yields roughly a third of tickets resolved autonomously — over half a million a month at this scale — while CSAT and reopen rate, not deflection alone, gate every expansion."</p></article><nav class='pager'><a href='0001-enterprise-knowledge-search-that-cites-its-sources.html'>&larr; Enterprise Knowledge Search That Cites Its Sources</a><a class='next' href='0003-contract-review-rag-over-2m-legal-documents.html'>Contract Review RAG Over 2M Legal Documents &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#threshold-arithmetic-not-deflection-vanity'>Threshold arithmetic, not deflection vanity</a><a class='toc-3' href='#drill-a-wrong-refund-policy-goes-autonomous'>Drill: a wrong refund policy goes autonomous</a><a class='toc-3' href='#operating-sequence'>Operating sequence</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

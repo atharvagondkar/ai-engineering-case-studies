@@ -106,6 +106,29 @@ Cloud choice is secondary; pre-built safe-mode, release-tagged logs and a rehear
 **Same failure in another language?** Scope per language; eval set includes translated variants; safe-mode applies per intent×language.
 **When do you re-enable fully?** Against pre-agreed criteria (eval ≥99%, shadow wrong-rate <0.5%, staged rollout), not when pressure peaks.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Sensitivity: scope uncertainty drives money and disclosure
+
+The scoping estimate $77{,}000 \times 11\% \approx 8{,}500$ affected users carries sampling uncertainty that should be stated, not hidden: at $n=600$ and $\hat{p}=0.11$, the standard error is $\sqrt{0.11 \times 0.89/600} \approx 1.3$ points, so the $95\%$ interval is roughly $8.5\%$–$13.5\%$, i.e. $6{,}500$–$10{,}400$ affected users. Notification lists should use the log-identified population, but the regulator statement and refund reserve must be sized to the interval's top, not the point estimate. Duration is the biggest multiplier: had the Friday release run a full week before detection instead of $72$ hours, fee/rate conversations rise to $\sim 196$k and affected users to $\sim 21{,}600$ at the same $11\%$ rate; had the wrong-policy rate been $25\%$ (a more confident hallucination), affected users reach $\sim 19{,}000$ in the same $72$ hours. Remediation cost scales with the acted-upon fraction: $640$ of $8{,}500$ ($\sim 7.5\%$) at $\$38$ average is $\sim \$24$k reserve, but if honouring the invented waiver means waiving fees for a year rather than refunding once, per-user cost could be $5$–$10\times$ higher and the reserve becomes $\$120$–$240$k — a finance decision that must be made with legal before the proactive notice promises anything. Containment scope flips on reproduction breadth: fee/rate intents are $7\%$ of $400$k daily conversations ($28$k/day), containable with templates plus human handoff; if sampling shows wrong answers above $2\%$ in adjacent intents (payments, account opening), intent-level safe-mode is no longer credible and full safe-mode, despite pushing users toward phone capacity of only $\sim 60$k/day, becomes the lesser harm. Detection lag is the meta-variable: every extra day at $11\%$ of $28$k fee/rate conversations adds $\sim 3{,}100$ affected users, which prices investment in automated wrong-claim monitoring directly.
+
+$$
+\hat{N}_{\text{affected}} = 77{,}000 \times 0.11 \approx 8{,}500, \qquad 95\%\ \text{CI} \approx [6{,}500,\ 10{,}400]
+$$
+
+### Failure drill: the second screenshot, in another language
+
+Pre-mortem within the incident: while English fee/rate intents are in safe-mode, the same draft document grounds wrong answers in Spanish, and a second screenshot wave lands before the first statement is approved. Detection: wrong-claim sampling stratified by intent×language, not pooled; numeric-claim verifier block rate (rates/fees not matching retrieved sources) alerting above $0.5\%$ of regulated-intent answers; support-ticket tagging for fee/rate themes with hourly counts versus baseline; and social-listening escalation to the incident commander, since screenshots were the original detector. Rollback/containment: safe-mode applies per intent×language cell, the draft document is purged from every surface sharing the index (search, email drafts, agent assist — not just the assistant), index alias swaps to the pre-Sunday snapshot if purge verification fails, and re-enable requires the $300$-case adversarial eval at $\ge 99\%$ plus $24$ hours of shadow below $0.5\%$ wrong-policy rate in each language separately.
+
+### 30-60-90 operating plan
+
+Days 0–30 (Incident commander + AI eng lead): post-incident review within 5 days, source allowlist and document-classification gate in ingestion, strict grounding and numeric verifier for regulated intents; gates are eval set containing this incident passing in the release pipeline and proactive correction sent to the full affected list. Days 31–60 (Platform/SRE + Compliance): automated sampling and judge-based wrong-claim monitoring on regulated intents, safe-mode pre-built per intent×language; gates are detection drill (seeded wrong policy) alerting within 1 hour and scoping query producing an affected-user estimate within 2 hours. Days 61–90 (Product + Legal/Comms): staged re-enable complete, refund/honouring programme closed out, regulator follow-up pack delivered; gates are wrong-policy rate $<0.5\%$ sustained in production sampling, support contacts on the topic back to baseline, and every post-incident action closed with a named owner or explicitly re-dated. The incident is over when monitoring would catch its recurrence, not when the screenshots stop.
+
+### Sources
+
+- [Postmortem culture, Google SRE Book](https://sre.google/sre-book/postmortem-culture/)
+- [NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework)
+
 ## Rubric
 
 - Containment within the hour, intent-level safe-mode — 25 pts

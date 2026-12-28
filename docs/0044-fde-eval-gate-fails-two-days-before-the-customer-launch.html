@@ -4,6 +4,9 @@
 <title>FDE: Eval Gate Fails Two Days Before the Customer Launch · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="fde-eval-gate-fails-two-days-before-the-customer-launch">FDE: Eval Gate Fails Two Days Before the Customer Launch</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; Forward Deployed Engineering &rsaquo; <span>FDE: Eval Gate Fails Two Days Before the Customer Launch</span></nav><div class='page-meta'>Forward Deployed Engineering · 1,906 words · ~10 min read</div><article><h1 id="fde-eval-gate-fails-two-days-before-the-customer-launch">FDE: Eval Gate Fails Two Days Before the Customer Launch</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>You are the FDE on a customer-support agent launch: <strong>go-live in 2 days</strong>, executive announcement drafted, training done. The final eval gate fails: resolution quality 86.4% vs 90% required; a specific slice — billing disputes — scores 71%. The customer sponsor pressures: "Launch anyway, fix in production." Your vendor's sales team wants the launch. Objective: protect users and the customer's trust, keep the relationship and the launch momentum, and make a defensible decision with evidence in 48 hours.</p>
@@ -86,12 +89,35 @@
 <h2 id="structure">Structure</h2>
 <p>Verify the measurement, localise the failure, quantify launch risk by slice, then offer the sponsor options with consequences — never a binary launch/delay ultimatum. The FDE's job is to make the risk legible and own the recommendation.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Eval gate fails 86.4% vs 90% (billing slice 71%)
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">Eval gate fails 86.4% vs 90% (billing slice 71%)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">24h diagnosis: draft policy + refund arithmetic</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">options: A launch all / B phased / C delay all</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">B: launch non-billing 82% on date</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">billing human-routed, agent-drafted replies</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">fix + fresh 200-case re-eval</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">billing re-entry gate</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Eval gate fails 86.4% vs 90% (billing slice 71%)
       -&gt; 24h diagnosis: draft policy + refund arithmetic
       -&gt; options: A launch all / B phased / C delay all
       -&gt; B: launch non-billing 82% on date
              billing human-routed, agent-drafted replies
-      -&gt; fix + fresh 200-case re-eval -&gt; billing re-entry gate</code></pre>
+      -&gt; fix + fresh 200-case re-eval -&gt; billing re-entry gate</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="diagnosis-in-24-hours">Diagnosis in 24 hours</h3>
 <pre><code>Eval decomposition (hypothetical)
@@ -111,7 +137,7 @@ Error analysis of 35 billing failures:
 <tr><td><strong>B Phased launch (recommended)</strong></td><td>Launch non-billing intents (82% traffic) on date; billing stays human-routed 1–2 weeks while fixes re-eval</td><td>Announcement holds with "phased rollout" framing; billing users see no regression</td><td>Milestone renegotiated to phased acceptance</td></tr>
 <tr><td>C Delay all 2 weeks</td><td>Nothing launches</td><td>Momentum/training decay; announcement pulled</td><td>Milestone slips; sponsor credibility hit</td></tr>
 </tbody></table></div>
-<p>Expected harm under A: 18% billing × 40k conversations/month × 29% error = ~2,100 wrong billing answers/month, even a third becoming refund disputes at ~$60 handling+goodwill each is ~$42k/month and a regulator-visible pattern. Under B, launch-day value is 82% of scope with quality at gate.</p>
+<p>Expected harm under A: 18% billing × 40k conversations/month × 29% error = ~2,100 wrong billing answers/month, even a third becoming refund disputes at ~\(60 handling+goodwill each is ~\)42k/month and a regulator-visible pattern. Under B, launch-day value is 82% of scope with quality at gate.</p>
 <h3 id="48-hour-plan">48-hour plan</h3>
 <p>Day 1: verify eval (label audit on 50 cases, judge agreement), error analysis, purge draft doc, ship calculator/verifier behind flag, re-eval. Day 2 morning: sponsor decision meeting with options exhibit; if B, reconfigure routing (billing → human queue with agent-drafted replies for agent-assist), update announcement wording, brief support leads. Launch non-billing with canary + auto-rollback; billing re-entry gate: ≥90% on fresh 200-case set + 1 week shadow.</p>
 <p><strong>Recommendation:</strong> Option B, owned jointly with sponsor; FDE states clearly that launching billing at 71% is a decision they will not sign, with the harm maths on one page.</p>
@@ -145,6 +171,20 @@ Error analysis of 35 billing failures:
 <p><strong>Sales escalates internally?</strong> Provide the harm maths and phased option; protecting the customer protects the account.</p>
 <p><strong>Eval labels found noisy (judge agreement 78%)?</strong> Re-label billing slice with two annotators + adjudication within the 48h; decision on cleaned numbers.</p>
 <p><strong>Announcement already sent?</strong> "Phased rollout starting with…" wording; customers forgive phasing, not wrong refund promises.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="how-fragile-is-the-phased-launch-arithmetic">How fragile is the phased-launch arithmetic?</h3>
+<p>Start with uncertainty the sponsor will probe. Overall quality is \(86.4\%\) on \(n=600\), a \(95\%\) interval near \(\pm 2.8\) points, so the true value could plausibly be \(89\%\) — still below the \(90\%\) gate. Billing is \(71\%\) on \(n=120\), interval roughly \(\pm 8\) points; even the optimistic end, \(79\%\), is nowhere near launchable, which is why the decision does not hinge on sampling luck. Expected production quality under launch-all is</p>
+<div class="math-display">\[0.18 \times 71\% + 0.82 \times 90.1\% \approx 86.6\%,\]</div>
+<p>and expected wrong billing answers are \(40{,}000 \times 0.18 \times 0.29 \approx 2{,}088\) per month. Sensitivity on the harm side: if only \(10\%\) of wrong answers become disputes at $$60$ each, monthly cost is about $$12{,}500\(rather than\)$42{,}000$; the recommendation survives, because refund-promise errors create regulatory and trust exposure that the $$60$ handling figure understates. What would flip it? If billing were $3\%$ of traffic instead of $18\%$, wrong answers fall to about $350$ a month and launch-all with heavy sampling becomes defensible. If billing were $45\%$ of traffic, phased launch launches only $55\%$ of scope and delay-all gains ground, since the announcement would describe a minority of the product. Root-cause sensitivity matters too: $19\(of\)35$ failures cite the draft policy and $9$ are arithmetic, so the two fixes address about $80\%$ of observed failures; if re-eval shows they address only $40\%$ — the draft doc was a symptom of broader index hygiene problems — billing re-entry slips beyond two weeks and the sponsor must hear that early. Judge reliability is the final lever: if label audit finds judge agreement at $78\%$, the $71\%$ figure itself is suspect, and $48$ hours must be spent re-labelling before any option is chosen.</p>
+<h3 id="drill-the-purge-works-the-index-quietly-re-ingests-the-draft">Drill: the purge works, the index quietly re-ingests the draft</h3>
+<p>Pre-mortem: two weeks after phased launch, the nightly index refresh re-ingests the superseded refund policy from a shared drive, because the source allowlist was applied to the manual rebuild but not the scheduled job. Billing quality, newly re-entered, decays without any deploy. Detection: a daily canary set of \(50\) billing questions with known-correct policy citations, alerting if citation-to-current-policy rate falls below \(98\%\); index-diff monitoring that flags any newly ingested document whose title matches policy patterns but whose source is outside the allowlist; and weekly human sampling of \(200\) billing answers, paging the support quality lead if judged quality drops below \(88\%\). Rollback is rehearsed, not improvised: flip billing routing back to human queues with agent-drafted replies, swap the search index alias to the last clean snapshot, purge and rebuild from allowlisted sources only, and replay the canary set before re-entry. Customers who received wrong refund promises in the window are identified from conversation logs and corrected proactively; the sponsor hears the scope from us before the complaint queue tells them.</p>
+<h3 id="30-60-90-after-the-launch-decision">30-60-90 after the launch decision</h3>
+<p><strong>Days 0–30 (owner: FDE with support quality lead).</strong> Execute phased launch, land the calculator and numeric verifier, and re-enter billing only at \(\geq 90\%\) on \(200\) fresh cases plus one shadow week. Gate metrics: non-billing quality holding \(\geq 90\%\) in production sampling, billing human-queue wait times not degrading beyond the pre-launch baseline. <strong>Days 31–60 (owner: customer support operations manager).</strong> Move eval gates into CI so index or prompt changes run slice-level evals before release; add source-allowlist contract tests for every ingestion job. Gate: two consecutive releases pass through the gate without manual heroics. <strong>Days 61–90 (owner: sponsor and vendor account lead jointly).</strong> Review harm metrics — disputes, goodwill credits, complaint rate by intent — against the options exhibit's predictions, and renegotiate the milestone on evidence. Decide whether the next intent slice launches under the same phased pattern. The deliverable at day 90 is a launch process where a failing slice is routine, not a \(48\)-hour crisis.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2306.05685">Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena</a></li>
+<li><a href="https://www.nist.gov/itl/ai-risk-management-framework">NIST AI Risk Management Framework</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Eval verified before acting on it — 15 pts</li>
@@ -156,7 +196,7 @@ Error analysis of 35 billing failures:
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Two days before launch the gate fails at 86.4% against 90 — but decomposition matters: non-billing intents are at 90.1%, billing disputes at 71%, and error analysis shows a draft refund policy in the index plus arithmetic mistakes. Expected harm from launching billing is about 2,100 wrong answers a month. So we launch the healthy 82% on the announced date, keep billing human-routed with agent-drafted replies, purge the draft document, add a calculator and numeric verifier, and re-enter billing only after 90% on 200 fresh cases plus a shadow week. The sponsor keeps the launch; customers never see the failure."</p></article><nav class='pager'><a href='0043-fde-deploying-an-agent-inside-a-bank-s-vpc-with-restricted-egress.html'>&larr; FDE: Deploying an Agent Inside a Bank's VPC With Restricted Egress</a><a class='next' href='0045-fde-production-incident-at-the-customer-site-agent-giving-wrong-answers.html'>FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#diagnosis-in-24-hours'>Diagnosis in 24 hours</a><a class='toc-3' href='#options-exhibit-for-the-sponsor'>Options exhibit for the sponsor</a><a class='toc-3' href='#48-hour-plan'>48-hour plan</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#diagnosis-in-24-hours'>Diagnosis in 24 hours</a><a class='toc-3' href='#options-exhibit-for-the-sponsor'>Options exhibit for the sponsor</a><a class='toc-3' href='#48-hour-plan'>48-hour plan</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#how-fragile-is-the-phased-launch-arithmetic'>How fragile is the phased-launch arithmetic?</a><a class='toc-3' href='#drill-the-purge-works-the-index-quietly-re-ingests-the-draft'>Drill: the purge works, the index quietly re-ingests the draft</a><a class='toc-3' href='#30-60-90-after-the-launch-decision'>30-60-90 after the launch decision</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

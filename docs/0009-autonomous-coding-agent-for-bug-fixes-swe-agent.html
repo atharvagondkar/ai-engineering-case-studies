@@ -4,6 +4,9 @@
 <title>Autonomous Coding Agent for Bug Fixes (SWE Agent) · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="autonomous-coding-agent-for-bug-fixes-swe-agent">Autonomous Coding Agent for Bug Fixes (SWE Agent)</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Autonomous Coding Agent for Bug Fixes (SWE Agent)</span></nav><div class='page-meta'>AI Engineering Cases · 1,695 words · ~8 min read</div><article><h1 id="autonomous-coding-agent-for-bug-fixes-swe-agent">Autonomous Coding Agent for Bug Fixes (SWE Agent)</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Given a GitHub issue, produce a PR that fixes it: reproduce, localise, patch, test. Hypothetical setting: internal platform team, 400 bug issues/month labelled "agent-eligible" (clear repro, scoped), repos in Python/TypeScript. Constraints: sandboxed execution (no prod credentials, no network egress except package registry), PRs require human review, cost cap per issue, agent must abstain when it cannot reproduce.</p>
@@ -88,16 +91,54 @@
 <p><strong>Agent design choices:</strong> Single agent with good tools beats multi-agent theatre here; context managed by summarising tool outputs and keeping a scratchpad of hypotheses ruled out. Patch minimality enforced: diff size soft cap 300 lines; edits to test files flagged separately and never allowed to delete assertions without justification in PR body.</p>
 <p><strong>Failure handling:</strong> Budget exhaustion → draft PR or issue comment with partial findings (localisation alone saves engineer time). Flaky tests: rerun once, compare against base commit failure set — only new failures count.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Issue -&gt; triage -&gt; sandbox checkout
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Issue</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">triage</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">sandbox checkout</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">reproduce? --no x3</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">abstain + findings comment</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">localise (search+history)</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">patch loop (budget cap)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">repro passes + regression + lint/typecheck</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="374" text-anchor="middle">self-review diff</text>
+<line class="dg-arrow" x1="184" y1="370" x2="232" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="350" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="374" text-anchor="middle">PR</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="374" text-anchor="middle">human review</text>
+<line class="dg-arrow" x1="628" y1="370" x2="676" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="350" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="374" text-anchor="middle">merge</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Issue -&gt; triage -&gt; sandbox checkout
       -&gt; reproduce? --no x3--&gt; abstain + findings comment
       -&gt; localise (search+history) -&gt; patch loop (budget cap)
       -&gt; repro passes + regression + lint/typecheck
-      -&gt; self-review diff -&gt; PR -&gt; human review -&gt; merge</code></pre>
+      -&gt; self-review diff -&gt; PR -&gt; human review -&gt; merge</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Eligible volume</td><td>400 issues/mo</td><td>—</td></tr>
 <tr><td>Solve rate (hypothetical)</td><td>Reproduced 70% × patched 75% × merged 85%</td><td>~45% ≈ 178 PRs/mo</td></tr>
-<tr><td>Cost/issue</td><td>~40 steps × 15k tok frontier model ≈ $3.50 + sandbox 25 min ≈ $0.60</td><td>~$4.10 avg; cap $8</td></tr>
+<tr><td>Cost/issue</td><td>~40 steps × 15k tok frontier model ≈ \(3.50 + sandbox 25 min ≈\)0.60</td><td>~\(4.10 avg; cap\)8</td></tr>
 <tr><td>Monthly cost</td><td>400 × $4.10</td><td>~$1,640</td></tr>
 <tr><td>Engineer time saved</td><td>178 merged × 3.5 hrs avg bug cycle × $80/hr</td><td>~$49,800/mo gross</td></tr>
 <tr><td>Review cost added</td><td>210 PRs opened × 25 min review</td><td>~88 hrs — net still strongly positive</td></tr>
@@ -126,10 +167,24 @@
 <p><strong>Q: Security-sensitive bug (auth bypass).</strong> Restricted path: no public PR details, route to security team channel, agent works in isolated repo fork.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Cost-control exhibit: issues are routed by predicted difficulty; simple localised bugs go to a mid-tier model at about $1.20 per attempt, while multi-file issues use the frontier model. Blended cost stays near $4 because roughly half of eligible issues are simple (complex half ~$6.80/attempt), and the $8 cap forces abstention with findings rather than open-ended token burn on hopeless cases.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="solve-rate-can-halve-review-load-cannot-double">Solve rate can halve; review load cannot double</h3>
+<p>The funnel is \(400\) eligible issues multiplied by \(70\%\) reproduced, \(75\%\) patched and \(85\%\) merged, giving about \(178\) merged PRs monthly. Cost is $400\times $4.10=$1{,}640$. Gross saving at $3.5$ hours and $$80$ per hour is $178\times $280\approx $49{,}800$. Halve the merge rate and saving is still roughly $$25{,}000$ against the same spend, so model price is not the decision variable. Review load is. About $210$ PRs opened at twenty-five minutes each consume $88$ reviewer hours. Net time remains positive while merged PRs save more than that: break-even merged count is $88/3.5\approx 25$ PRs, or a $6\%$ solve rate, if review time stays fixed. But if PR quality drops and review stretches to sixty minutes, review consumes $210$ hours and break-even rises to $60\(merged PRs, a\)15\%$ solve rate. If reviewers also context-switch and rejection rounds multiply, the agent becomes a backlog-transfer machine from authors to reviewers.</p>
+<div class="math-display">\[\text{Net hours}=N_{\text{merged}}\times 3.5-N_{\text{opened}}\times t_{\text{review}}\]</div>
+<p>Routing sensitivity follows difficulty mix. Simple issues at about $$1.20$ and complex ones at $$6.80$ blend to $$4.10$ only if roughly half are simple. If eligibility labelling loosens and complex share rises to $80\%$, blended cost becomes $0.2\times 1.20+0.8\times 6.80=$5.68$, and more attempts hit the $$8$ cap after burning budget. The flip is to tighten eligibility or raise triage quality, not raise the cap, unless merged rate on complex issues exceeds about $35\%$. Conversely, a self-hosted model at $$0.50$ per issue wins only if its solve rate stays within roughly ten points; saving $$3.60$ per issue is $$1{,}440$ monthly, while losing ten points of merge rate costs about $40$ PRs and $$11{,}200$ of engineer time.</p>
+<h3 id="pre-mortem-green-tests-weakened-assertion">Pre-mortem: green tests, weakened assertion</h3>
+<p>An issue reports intermittent payment retries. The agent cannot find the race, edits the retry test to accept either outcome, targeted tests pass, and the PR looks minimal. Detection must inspect the diff, not just CI: flag any test-file edit, deleted assertion, increased timeout or broadened exception handler; require the repro test to fail on the base commit and pass on the patch; and run mutation-style checks on changed lines for high-risk paths. Alert thresholds: test-weakening flags above \(2\%\) of opened PRs, reviewer rejection for wrong approach above \(15\%\), or merged PRs later reverted above \(1\%\) in a month. Rollback is to disable the agent for that repository, revert the offending PR through normal review, add the trajectory to the \(300\)-issue gold eval as a must-abstain or must-fix-properly case, and require self-review to quote every test diff in the PR body before re-enabling. Sandbox escapes or credential access attempts are separate severity-one events: kill the fleet, rotate ephemeral credentials, and audit trajectory logs before any restart.</p>
+<h3 id="operating-plan">Operating plan</h3>
+<p>Days 1–30, the platform engineer ships reproduce-first triage and no-egress sandboxes for Python and TypeScript, while repo owners label agent-eligible issues; gate: abstention with findings on unreproducible issues, median issue-to-PR under thirty minutes, cost per issue under the $$8$ cap. Days 31–60, the ML engineer tunes localisation and difficulty routing against the $300$ historical gold issues, and engineering managers track reviewer minutes per PR; gate: resolved rate improves without test-weakening flags exceeding $2\%$, and net reviewer-plus-author time stays positive. Days 61–90, the product owner expands to more repositories only where acceptance reaches $40\%$ of eligible issues or review time stays under twenty-five minutes; gate: zero PRs breaking main, revert rate under $1\%$, and rejection taxonomy reviewed weekly with prompt or tool fixes assigned to named owners.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2310.06770">SWE-bench: Can Language Models Resolve Real-World GitHub Issues?</a></li>
+<li><a href="https://arxiv.org/abs/2405.15793">SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: reproduce-first, abstention, sandboxing, budget caps, gold-issue eval, review-cost accounting. Weak: agent that edits until tests pass, no repro, no caps. Closing: "Reproduce the bug or abstain, localise with code search and history, patch minimally in a no-egress sandbox, prove it with the repro plus targeted regression tests, and open a PR a human still reviews. At roughly four dollars an issue and a 45% merge rate, the backlog shrinks without trading away code quality."</p></article><nav class='pager'><a href='0008-travel-agent-that-books-flights-and-hotels-end-to-end.html'>&larr; Travel Agent That Books Flights and Hotels End-to-End</a><a class='next' href='0010-mcp-tool-platform-for-internal-agents.html'>MCP Tool Platform for Internal Agents &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#solve-rate-can-halve-review-load-cannot-double'>Solve rate can halve; review load cannot double</a><a class='toc-3' href='#pre-mortem-green-tests-weakened-assertion'>Pre-mortem: green tests, weakened assertion</a><a class='toc-3' href='#operating-plan'>Operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

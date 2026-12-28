@@ -115,6 +115,29 @@ Keep the semantic cache in-region with the serving tier; a cross-region lookup e
 **Personalised-but-stable answers?** Cache the template with slots, fill account data at serve time from source systems; never cache the filled version.
 **When is semantic caching wrong entirely?** High-stakes, low-repeat, fast-changing domains (medical, legal advice); prompt caching still applies there.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Where the $6,980/day answer breaks
+
+The blended factor $0.187 \times 0.11 + 0.813 \times 0.58 \approx 0.49$ hides two very different fragilities. Prompt caching is robust: if the prefix hit rate falls from $85\%$ to $50\%$ because tier/language variants fragment the 1,800-token prefix, the input factor becomes $(500+1800(0.50+0.50 \times 0.10))/2300 = 0.65$, not $0.40$, yet the day still lands near $8,300$ once output tokens are included — the $45\%$ saving target survives. It flips only if the cached-token price rises above roughly $55\%$ of normal input price, at which point renegotiating provider terms or shortening the static prompt matters more than any semantic-cache tuning. The semantic layer is the brittle one. Writing overall hit share as $h$, spend factor is $0.58-0.47h$, so meeting a $45\%$ cut needs $h \ge 6.4\%$ of all queries. At $\tau=0.98$ the stable-intent hit rate drops to $19\%$, giving $h=0.55 \times 0.19=10.5\%$ and about $7,540$/day: still passing, which means safety can be bought cheaply. Conversely, if allow-listing shrinks stable intents from $55\%$ to $30\%$ of volume after a policy scare, $h$ falls to $10.2\%$ at $\tau=0.96$ — again passing. The recommendation genuinely flips on quality, not cost: at $\tau=0.94$ the audited wrong-answer rate is $0.7\%$, above the $0.5\%$ guardrail, so those extra $7$ points of hit rate (worth roughly $460$/day) must be refused. Latency is similarly threshold-like: cache hits at $90$ms are only $18.7\%$ of traffic, so the median is set by the non-hit distribution; if prompt-cache TTFT savings shrink from $280$ms to under $120$ms, p50 misses $700$ms even though mean latency looks fine.
+
+$$
+C_{\text{day}} \approx 14200 \times \left(0.58 - 0.47 \times s \times r(\tau)\right), \quad s=0.55,\ r(0.96)=0.34
+$$
+
+### Pre-mortem: the refund answer that outlived the policy
+
+It is a Tuesday; refunds policy changed Monday, CMS published, but one language partition kept serving the old answer because that locale's policy version string was not bumped by the localisation workflow. Detection cannot rely on complaints. Watch: cache-hit answers whose embedded policy version differs from current CMS version (alert if $>0$ for volatile-adjacent intents, $>0.1\%$ overall for 10 minutes); wrong-answer audit on $1,000$ sampled hits/day with a hard page at $>0.5\%$; hit-rate jumps $>8$ points hour-over-hour in one language, which signals a keying bug rather than demand; and ANN p99 above $20$ms, where lookup starts eating the latency win. Rollback is per-partition, not global: flip the kill-switch for the affected (intent, language) cell, purge that partition, force regeneration under the new version key, then re-enable at $\tau=0.98$ for 48 hours before returning to $0.96$. Because entries are version-keyed, purge is an orphaning operation, so rollback should complete in minutes and be rehearsed with a synthetic policy publish monthly.
+
+### 30-60-90 operating plan
+
+Days 0–30 (Platform lead, with Support Ops): ship prompt caching only; canonicalise one prefix per tier×language; gate is prefix hit rate $\ge 80\%$ and p50 trending below $900$ms with zero answer-quality change on the golden set. Days 31–60 (ML engineer + Policy owner): semantic cache in shadow on allow-listed intents, logging would-hit decisions without serving; gate is audited wrong-answer rate $\le 0.3\%$ at $\tau=0.96$ in each of the top five languages separately, not pooled. Days 61–90 (On-call SRE + Support QA): serve at $10\%$, then $50\%$, then full; gates are spend $\le \$7,500$/day, p50 $<700$ms, audit error $\le 0.5\%$, and a passed invalidation drill where a test policy publish orphans stale entries within 5 minutes in all 14 languages. Any gate failure holds the ramp; it does not get averaged away across languages.
+
+### Sources
+
+- [Anthropic prompt caching documentation](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+- [GPTCache: semantic cache for LLM applications](https://arxiv.org/abs/2305.19403)
+
 ## Rubric
 
 - Prompt vs semantic cache separated, risk profiles distinct — 20 pts

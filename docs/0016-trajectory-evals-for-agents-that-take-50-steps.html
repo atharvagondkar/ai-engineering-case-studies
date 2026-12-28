@@ -4,6 +4,9 @@
 <title>Trajectory Evals for Agents That Take 50 Steps · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="trajectory-evals-for-agents-that-take-50-steps">Trajectory Evals for Agents That Take 50 Steps</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Trajectory Evals for Agents That Take 50 Steps</span></nav><div class='page-meta'>AI Engineering Cases · 1,664 words · ~8 min read</div><article><h1 id="trajectory-evals-for-agents-that-take-50-steps">Trajectory Evals for Agents That Take 50 Steps</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Your agent completes 50-step tasks (research, coding, ops workflows). Final-answer evals say pass/fail but not where it went wrong, and a lucky pass hides a dangerous path (wrong tool, skipped verification, near-miss destructive action). Design trajectory evaluation: step-level scoring, failure localisation, and regression detection across model/prompt changes. Hypothetical: 300-task golden suite, weekly releases, each task run costs $2–6 in model/compute.</p>
@@ -89,16 +92,54 @@
 <p><strong>Failure localisation:</strong> First-divergence analysis: compare failing trace against milestone expectations to find earliest step where state left the viable path; cluster failures by taxonomy (localisation error, tool misuse, context loss, premature termination, verification skip, environment flake). Flaky-environment failures separated by rerunning on same snapshot.</p>
 <p><strong>Regression workflow:</strong> Each release runs golden suite (300 tasks × 3 seeds for variance), compares vs baseline: success rate with confidence intervals, milestone hit rates, cost/steps distributions, new failure clusters. Canary tasks (fast subset, 40 tasks) run per PR; full suite nightly.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Agent run -&gt; trace (steps/tools/state diff/cost)
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Agent run</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">trace (steps/tools/state diff/cost)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">scoring layers:</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">[outcome][milestones][efficiency][safety][step sample]</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="290" text-anchor="middle">first-divergence localisation</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="290" text-anchor="middle">failure cluster</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="374" text-anchor="middle">Release</text>
+<line class="dg-arrow" x1="184" y1="370" x2="232" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="350" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="374" text-anchor="middle">canary 40 tasks/PR</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="374" text-anchor="middle">nightly 300</text>
+<line class="dg-arrow" x1="628" y1="370" x2="676" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="350" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="374" text-anchor="middle">weekly 300x3</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">paired CI vs baseline</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">gate / rollback</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Agent run -&gt; trace (steps/tools/state diff/cost)
       -&gt; scoring layers:
          [outcome][milestones][efficiency][safety][step sample]
       -&gt; first-divergence localisation -&gt; failure cluster
 Release -&gt; canary 40 tasks/PR -&gt; nightly 300 -&gt; weekly 300x3
-      -&gt; paired CI vs baseline -&gt; gate / rollback</code></pre>
+      -&gt; paired CI vs baseline -&gt; gate / rollback</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Suite run cost</td><td>300 tasks × 3 seeds × $4 avg</td><td>$3,600 per full run; nightly = ~$108k/mo — needs tiering</td></tr>
-<tr><td>Tiered plan</td><td>PR canary 40×1×$4=$160; nightly 300×1; weekly 300×3</td><td>~$55k/mo at hypothetical scale (nightly ~$36k + weekly ~$14k + PR canaries)</td></tr>
+<tr><td>Tiered plan</td><td>PR canary 40×1×\(4=\)160; nightly 300×1; weekly 300×3</td><td>~$55k/mo at hypothetical scale (nightly ~$36k + weekly ~$14k + PR canaries)</td></tr>
 <tr><td>Variance</td><td>Task success Bernoulli; 300 tasks, p=0.65</td><td>SE = √(0.65×0.35/300) ≈ 2.8 pts — 2-pt gate needs seeds or larger n</td></tr>
 <tr><td>Step compounding</td><td>50 steps at 99% step reliability</td><td>0.99^50 = 60% task success; 99.5% → 78%</td></tr>
 <tr><td>Judge cost</td><td>Step sampling 10 steps/trajectory × 900 trajectories × $0.006</td><td>~$54/run — trivial vs agent run cost</td></tr>
@@ -125,10 +166,27 @@ Release -&gt; canary 40 tasks/PR -&gt; nightly 300 -&gt; weekly 300x3
 <p><strong>Q: Two valid paths, one 3× costlier.</strong> Efficiency scored against reference distribution; cost regression gates separately from success.</p>
 <p><strong>Q: Suite cost is challenged by finance.</strong> Show cost per regression caught vs production incident cost; expand replay/simulation to cut live runs.</p>
 <p><strong>Q: Model provider updates silently.</strong> Pinned versions + nightly canary detects drift; trajectory diff identifies which milestone moved.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="a-two-point-gate-inside-a-2-8-point-fog">A two-point gate inside a 2.8-point fog</h3>
+<p>The golden suite's central tension is statistical, not computational. With \(300\) tasks and success near \(65\%\), standard error is \(\sqrt{0.65\times0.35/300}\approx2.8\) percentage points. A release rule saying “fail if success drops more than two points” therefore fires on noise unless comparisons are paired by task and seed, or the suite grows. Three seeds help estimate agent variance, but they do not create \(900\) independent tasks; the same awkward tasks recur. If success rises to \(85\%\), standard error falls to about \(2.1\) points, still wider than the gate. To detect a two-point unpaired drop with standard error near one point at \(p=0.65\) would require roughly \(2{,}275\) tasks. The practical flip is clear: below that scale, gate on paired differences, milestone collapses and safety violations, not on a naked two-point outcome move.</p>
+<div class="math-display">\[\mathrm{SE}=\sqrt{\frac{p(1-p)}{n}},\qquad 0.99^{50}\approx0.60,\quad 0.995^{50}\approx0.78\]</div>
+<p>Step compounding explains why milestones deserve equal billing. Improving per-step reliability from \(99\%\) to \(99.5\%\) lifts a \(50\)-step task from about \(60\%\) to \(78\%\) success, assuming independence. Lengthen tasks to \(80\) steps at \(99\%\) and success falls to \(44.7\%\). Cost sensitivity cuts the other way. At USD \(4\) per run, the tiered plan costs about USD \(55{,}000\) monthly. If richer tools push runs to USD \(6\), the same cadence approaches USD \(82{,}500\). That should flip nightly full-suite runs toward recorded-tool replay and a rotating half-suite, while preserving weekly \(300\times3\) for release decisions. The \(40\)-task canary is a smoke alarm, not a measurement instrument: at \(p=0.65\), its standard error is about \(7.5\) points.</p>
+<h3 id="drill-the-shorter-prompt-that-stopped-testing">Drill: the shorter prompt that stopped testing</h3>
+<p>A prompt cleanup removes “run the test suite before opening the pull request” because it looks redundant. Outcome success falls from \(68\%\) to \(61\%\), but the trajectory layer tells the useful story: the test-before-PR milestone drops from \(92\%\) to \(64\%\), loop rate doubles on search tasks, and cost per task falls because verification vanished. Detection thresholds are milestone hit rate down ten points on paired tasks, repeated identical tool calls above \(3\%\) of steps, any forbidden action, or efficiency improving while outcome worsens — a signature of skipped checking. Environment flakes are separated by rerunning failures on the same snapshot before blaming the agent.</p>
+<p>Rollback restores the previous prompt version, blocks the release, and adds the failing trajectories to the golden suite with the milestone explicitly labelled. The fix is then tested on the \(40\)-task canary for gross breakage and the full paired suite for the actual decision. If success recovers but the milestone does not, the release still fails: a lucky pass through a dangerous path is not a pass.</p>
+<h3 id="30-60-90-days">30-60-90 days</h3>
+<p><strong>Days 1–30 — Agent Platform Lead and Evaluation Infrastructure Engineer.</strong> Emit structured traces with state diffs, snapshot IDs, cost and tool hashes; build the timeline diff view. Gate: every golden run is replayable, PII redaction passes review, and trace storage stays near the estimated \(360\) MB per full run before compression.</p>
+<p><strong>Days 31–60 — Domain Task Owners and Machine Learning Engineer.</strong> Define milestones, forbidden actions and failure taxonomy for each task family; calibrate step judges blind to outcome. Gate: first-divergence labels agree with engineer review on sampled failures, and safety violations fail runs regardless of outcome.</p>
+<p><strong>Days 61–90 — Release Manager and Finance Partner.</strong> Tier canary, nightly and weekly runs; publish paired confidence intervals with every gate. Gate: regression decisions cite milestone movement, suite cost per caught regression is reported, and no release is blocked or approved on noise alone.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2310.06770">Jimenez et al., “SWE-bench: Can Language Models Resolve Real-World GitHub Issues?”</a></li>
+<li><a href="https://arxiv.org/abs/2308.03688">Liu et al., “AgentBench: Evaluating LLMs as Agents”</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: milestone/safety layers, first-divergence localisation, variance/CI discipline, tiered run costs, replay environments. Weak: pass-rate dashboard. Closing: "Fifty steps compound: 99% per step is 60% per task. So we trace every step, score milestones and safety alongside outcome, localise the first divergence when tasks fail, and gate releases with paired statistics instead of noise. That turns 'the agent got worse' into a specific broken behaviour we can fix."</p></article><nav class='pager'><a href='0015-llm-as-judge-eval-platform-you-can-trust.html'>&larr; LLM-as-Judge Eval Platform You Can Trust</a><a class='next' href='0017-prompt-injection-defence-for-an-email-reading-assistant.html'>Prompt Injection Defence for an Email-Reading Assistant &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#a-two-point-gate-inside-a-2-8-point-fog'>A two-point gate inside a 2.8-point fog</a><a class='toc-3' href='#drill-the-shorter-prompt-that-stopped-testing'>Drill: the shorter prompt that stopped testing</a><a class='toc-3' href='#30-60-90-days'>30-60-90 days</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -103,6 +103,29 @@ Keep the gateway provider-neutral; prefix layout and router are the assets, endp
 **Cache hit rate only 40%?** Caching factor becomes (500+1,600×0.64)/2,100 = 0.73; bill lands ~$215k. Audit prefix construction first — variable content creeping above the breakpoint is the usual cause.
 **Report to Finance?** Cost per successful task by segment, volume/mix shown separately so growth is not mistaken for inefficiency.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Stress-testing the waterfall, lever by lever
+
+The landing zone of roughly $\$180$k rests on two factors near $0.52$ multiplying together, so small misses compound rather than average out. Cache hit rate is the most fragile input: the follow-up already shows $40\%$ hits landing near $\$215$k, which implies each point of hit rate is worth roughly $(\$215\mathrm{k}-\$180\mathrm{k})/30 \approx \$1.2$k monthly. Finance's ceiling of $\$182$k therefore needs hit rate to stay within about two points of the assumed $70\%$ — a prefix-layout regression that drops hits to $60\%$ pushes the bill toward $\$192$k and the $70\%$ promise fails even though every other lever delivered. Routing share is next: moving from $60\%$ routed to $45\%$ changes the routing factor from $0.52$ to $0.55 + 0.45 \times 0.12 + 0.45 \times 0.08 = 0.64$, a $23\%$ larger post-routing bill, taking the final figure from about $\$180$k to roughly $\$215$k before batch and output caps partially compensate. Escalation behaves similarly but more quietly: at $8\%$ of routed requests the double-pay term is $0.60 \times 0.08 = 0.048$ of the bill; at $20\%$ escalation it is $0.12$, adding back about $7\%$ of pre-routing spend, near $\$28$k monthly. The combined flip condition can be written directly:
+
+$$\text{final} \approx \$606\mathrm{k} \times f_{\mathrm{trim}} \times f_{\mathrm{cache}}(h) \times f_{\mathrm{route}}(s,e) \times f_{\mathrm{batch}} \times f_{\mathrm{output}} \le \$182\mathrm{k}$$
+
+Output growth is the slow leak: output is $45\%$ of baseline spend at $450$ tokens, so if product changes push average output to $600$ tokens, output spend rises a third and adds roughly $\$40$k monthly after the other levers — enough to erase the margin. Conversely, if a single task exceeds $15$M stable requests monthly, distillation flips from alternate to recommendation, because GPU-hour pricing then beats even the small-model API price.
+
+### Pre-mortem: the month the bill came back
+
+Imagine a prompt-template change by a feature team inserts a per-tenant variable above the cache breakpoint. Hit rate collapses from $70\%$ to single digits within a day, the small model starts failing schema checks on the longer uncached prompts, escalation climbs past $12\%$, and the monthly bill annualises back toward $\$350$k before Finance notices. Detection must be hourly, not monthly: cache hit rate by task with an alert below $55\%$ sustained for two hours; escalation rate above $12\%$ triggering automatic router-threshold rollback to the last green config; cost per successful task by segment on a daily dashboard with a $15\%$ week-over-week alarm; and token-budget violations in the gateway logged as deploy-blocking warnings for the owning team. Rollback is configuration, not code: restore the previous prefix layout from the gateway's versioned templates, pin the affected tasks to frontier if quality strata dropped more than $0.5$ points, and replay the golden set before re-enabling routing. The incident review then adds a CI check that renders prompts for two tenants and diffs the prefix above the breakpoint, so the failure class — not just the instance — is closed.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the two engineers ship context trimming and prompt caching behind the gateway, the product manager pins top-50 accounts to frontier, and the gate is a verified $34\%$ cut with cache hit rate at least $65\%$ and no stratum of the $5{,}000$-case golden set down more than $0.5$ points. Days 31–60, the ML engineer tunes the difficulty router and escalation path, support operations monitors extraction errors landing in CRM fields, and routing expands from shadow to $50\%$ only while escalation stays under $12\%$ and audited task success holds within $0.5$ points of $91.2\%$. Days 61–90, the platform engineer enables batch for the $20\%$ async slice and per-task output caps, Finance receives cost-per-successful-task reporting by segment, and the closing gate is a full month at or under $\$190$k with a written plan for the distillation decision if any task crosses $15$M monthly requests.
+
+### Sources
+
+- Chen, Zaharia and Zou, “FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance” — https://arxiv.org/abs/2305.05176
+- Gim et al., “Prompt Cache: Modular Attention Reuse for Low-Latency Inference” — https://arxiv.org/abs/2311.04934
+
 ## Rubric
 
 - Bill decomposed input/output, static/dynamic before levers — 20 pts

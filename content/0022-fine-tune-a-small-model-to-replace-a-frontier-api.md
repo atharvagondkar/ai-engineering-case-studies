@@ -93,6 +93,29 @@ Training on frontier outputs including its errors without human-correction weigh
 
 Shadow exhibit: before cutover, the fine-tuned model scores two weeks of live traffic in shadow; disagreements with the frontier model are sampled for human labelling. In the hypothetical run, humans sided with the small model in 46% of disagreements, confirming blended quality parity and identifying two rare classes needing oversampling before launch.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Recomputing the break-even and the escalation flip
+
+Write monthly cost as fixed serving plus escalation: $C(N,e)=\$8{,}000 + N \times e \times \$0.045$, where $N$ is requests and $e$ the escalation share. At $N=8$M and $e=6\%$ this is $\$8{,}000+\$21{,}600=\$29{,}600$, as in the exhibit. Against the all-frontier bill $\$0.045N$, break-even solves $\$8{,}000 = N \times 0.045 \times (1-e)$, giving $N \approx 189{,}000$ requests monthly at $e=6\%$; adding retraining, on-call and drift-labelling overhead of roughly $\$2{,}600$ monthly reconciles this with the stated $\sim250$k break-even. The more decision-relevant comparison is against the mini API tier at $\$0.008$ per request. Per request the hybrid costs $\$8{,}000/8\mathrm{M} + 0.045e = \$0.001 + 0.045e$, which equals $\$0.008$ when:
+
+$$e^{*} = \frac{0.008-0.001}{0.045} \approx 15.6\%$$
+
+So if taxonomy churn or drift pushes escalation from $6\%$ past about $16\%$, the mini tier — dismissed in the alternates — becomes cheaper than self-hosting, before counting GPU operations effort. GPU price is a weak lever by contrast: doubling H100 rental from $\$2.20$ to $\$4.40$ per hour raises serving from roughly $\$8$k to $\$13$k monthly and barely dents a $\$330$k saving. Volume is the strong lever in the other direction: at $1$M requests monthly the hybrid costs about $\$10{,}700$ versus $\$45{,}000$ frontier and $\$8{,}000$ mini, so the mini tier already wins; the fine-tune recommendation flips somewhere near $1.4$M requests monthly once overhead is included, far below today's $8$M but well within a product pivot's reach. Quality sensitivity is sharper still: blended F1 of $91.0$ assumes escalated cases are exactly the hard ones, so if confidence ranking degrades and escalation captures easy cases instead, the same $6\%$ spend buys perhaps $90.7$ rather than $91.0$, breaching the one-point gate against $91.2$.
+
+### Failure drill: silent taxonomy drift after a product launch
+
+Suppose a new product line launches and ticket phrasing shifts; the small model's confidence stays high because the new tickets resemble an old class, so escalation remains $6\%$ while true F1 on the new slice falls to the low eighties. Detection relies on instruments independent of confidence: weekly frontier-labelled sampling of $2{,}000$ production inputs, with an alert if sampled macro-F1 drops more than $1$ point or any critical class drops more than $3$ points; disagreement rate between small and frontier models on a $1\%$ shadow slice rising above its baseline by $2$ points; and downstream signals such as agent re-tagging rate per class. Rollback is a router change, not a redeploy: raise the escalation threshold so $e$ moves to $25\%$ within minutes, pin the affected classes to frontier entirely, then retrain with fresh labels for the new phrasing and re-enter through shadow and $5\%$ canary. The cost of that emergency posture is bounded — $8\mathrm{M} \times 25\% \times \$0.045 = \$90$k monthly — still a quarter of the original bill, which is precisely why the escalation path must be load-tested before it is needed.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the ML engineer builds the time-split dataset and LoRA run while the data engineer owns PII scrubbing and licence confirmation for distillation; the gate is val macro-F1 within $1$ point of $91.2$, per-class floors met, and JSON validity at least $99.9\%$ under constrained decoding. Days 31–60, the platform engineer stands up vLLM serving with autoscaling on queue depth, the product manager runs the two-week shadow comparison, and promotion to $5\%$ canary requires p95 under $800$ms at $3\times$ peak replay plus escalation between $4\%$ and $9\%$. Days 61–90, the support operations lead owns agent re-tagging feedback, engineering automates monthly retraining with champion/challenger evaluation, and full cutover requires four consecutive weekly drift scores within $0.5$ points, a rehearsed frontier failover completing in under $15$ minutes, and a finance-verified run rate below $\$40$k monthly including escalation.
+
+### Sources
+
+- Hu et al., “LoRA: Low-Rank Adaptation of Large Language Models” — https://arxiv.org/abs/2106.09685
+- Kwon et al., “Efficient Memory Management for Large Language Model Serving with PagedAttention” — https://arxiv.org/abs/2309.06180
+
 ## Rubric and 60–90s closing
 
 Strong: break-even maths, time-split eval, escalation hybrid, constrained decoding, drift lifecycle. Weak: "fine-tune and save money" without quality gates. Closing: "At eight million requests a month, a fine-tuned 8B model on three GPUs plus six percent frontier escalation costs about thirty thousand against three-sixty — with lower latency and quality held by golden-set gates. Training is the cheap part; the data pipeline, escalation router and drift monitoring are the product."

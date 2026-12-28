@@ -89,6 +89,35 @@ Logging model name but not version (provider updates invisible); averaging quali
 
 Segmentation exhibit: overall quality can fall while every segment improves if traffic mix shifts toward harder queries — Simpson's paradox in production form. Dashboards therefore show mix-adjusted quality alongside raw quality, and alerts fire on within-segment drops, preventing a marketing campaign's harder traffic from triggering a false rollback of a healthy release.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Sampling is powerful until the segment gets small
+
+Continuous judging is startlingly affordable at this scale. Sampling $1\%$ of $5$ million daily requests gives $50{,}000$ judged items; at USD $0.006$ each, that is USD $300$ daily. With judge-score standard deviation $18$, standard error is $18/\sqrt{50{,}000}\approx0.08$ points, so a half-point global shift is visible the same day. Cut sampling to $0.1\%$ and cost falls to USD $30$ daily, while standard error rises to about $0.25$ points — still enough to detect half-point moves over a day, though with less segment detail. The flip appears in slices. A language carrying $2\%$ of traffic contributes only $1{,}000$ judged items daily at $1\%$ sampling, giving standard error near $0.57$ points. A one-point drop in that language is suggestive, not conclusive; stratified oversampling of small but important segments beats uniformly raising the global rate.
+
+$$\mathrm{SE}=\frac{18}{\sqrt{50{,}000}}\approx0.08,\qquad \mathrm{SE}_{2\%\ \mathrm{segment}}\approx\frac{18}{\sqrt{1{,}000}}\approx0.57$$
+
+Storage sensitivity is dominated by bodies, not metadata. Metadata is about $15$ GB daily; sampled bodies at $5\%$ add roughly $2$ GB. Store every $8$ KB body and bodies alone become about $40$ GB daily before replication, alongside a much larger PII liability. If judge cost rises from USD $0.006$ to USD $0.02$, daily judging becomes USD $1{,}000$; still small against $5$ million requests, but enough to justify distilled judges for routine scoring and frontier judges for calibration. The design flips to a vendor platform only if trace volume, retention or team capacity makes internal columnar storage and replay tooling slower to operate than the contract — not because dashboards look nicer.
+
+### Drill: groundedness falls, nobody deployed
+
+At 14:00, sampled groundedness drops from $84$ to $76$ over six hours. Support says “the AI got worse”; the product team has shipped nothing. The change timeline shows an index rebuild at the drop's start, retrieval-score distribution has shifted, and one language accounts for most of the fall while others are flat. Detection thresholds are quality burn-rate alerts with segment breakdowns, retrieval population stability index above $0.2$, refusal or empty-response rate moving beyond its control band, and judge calibration rescoring to exclude judge drift. Replay $500$ failing inputs against the previous index, prompt and model snapshots; in the case, the old index restores groundedness to about $83$, isolating chunking as the culprit.
+
+Rollback promotes the previous index snapshot, freezes ingestion changes, and adds a retrieval-quality gate before future index promotion. If replay instead implicates a provider model version, pin or route traffic to the alternate provider and present version strings plus output-distribution fingerprints as evidence. The incident closes only when the failing inputs become eval cases and the dashboard shows mix-adjusted quality, so a later traffic-mix shift does not trigger a false rollback through Simpson's paradox.
+
+### 30-60-90 days
+
+**Days 1–30 — Observability Platform Lead and Site Reliability Engineer.** Ship the trace schema with prompt, model, index, retrieval and flag versions on every request; redact bodies and sample them. Gate: at least $99\%$ of requests carry complete version fields, and an engineer can segment quality by language and version in under five minutes.
+
+**Days 31–60 — Evaluation Lead and Retrieval Lead.** Add stratified judge sampling, drift metrics, change timeline and replay tooling. Gate: half-point global shifts are detectable same-day, small segments have explicit power labels, and replay of $500$ inputs across four variants stays near USD $40$.
+
+**Days 61–90 — Product Team Leads and Finance Partner.** Add quality-per-dollar, per-team cost attribution and burn-rate alerts with runbooks. Gate: a game-day regression is localised within one hour, alert precision is reviewed weekly, and no alert fires without segment context.
+
+### Sources
+
+- [OpenTelemetry, “Specification”](https://opentelemetry.io/docs/specs/otel/)
+- [World Wide Web Consortium, “Trace Context”](https://www.w3.org/TR/trace-context/)
+
 ## Rubric and 60–90s closing
 
 Strong: versioned trace schema, change timeline, sampled judging with power maths, drift/segmentation, replay. Weak: "add logging and a dashboard". Closing: "'The AI got worse' is answerable when every request carries its prompt, model, index and retrieval versions, quality is judged continuously on a sample, and changes share one timeline. Segment, replay, isolate the variable — thirty-five minutes to root cause instead of a week of anecdotes, for a few hundred dollars a day."

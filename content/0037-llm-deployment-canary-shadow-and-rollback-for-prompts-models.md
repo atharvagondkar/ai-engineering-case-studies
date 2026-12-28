@@ -103,6 +103,29 @@ Keep release definitions cloud-neutral YAML in git; the pipeline logic (gates, t
 **Cost/conversation jumps 30% with quality flat?** Rollback trigger fires; usual cause is context bloat or retry loops in a tool change.
 **Who approves releases?** Automated gates approve; humans approve gate *changes*. Separation prevents deadline pressure eroding thresholds.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Sensitivity: detection time is a function of traffic and effect size
+
+The canary maths generalises brutally. Required sample per arm scales as $n \propto 1/\delta^2$ for effect size $\delta$: detecting a $+2$-point escalation rise from an $18\%$ baseline needs $\sim 6{,}030$ conversations/arm, but detecting $+1$ point needs roughly $4\times$ that, $\sim 24{,}000$/arm — at a $10\%$ canary of $60$k conversations/day that is $4$ days, not $1$. Halving traffic to $30$k/day doubles every detection time; a $1\%$ canary then needs $20$ days to see a $2$-point harm, which is why it only catches catastrophes. Baseline rate matters in the other direction: if escalation were $8\%$ instead of $18\%$, detecting $+2$ points needs $7.84 \times (0.08 \times 0.92 + 0.10 \times 0.90)/0.0004 \approx 3{,}200$/arm, nearly twice as fast. CSAT is far weaker than it looks: at $4\%$ response, a $10\%$ canary yields $\sim 240$ CSAT responses/day, so a $3$-point CSAT drop is undetectable for weeks — anyone gating rollout on CSAT alone is gating on noise. Shadow pairing is the sensitivity hero precisely because it removes conversation-mix variance: $5{,}000$ paired comparisons detect $\sim 2$-point win-rate shifts that unpaired canary needs $12{,}000$ conversations for. But shadow has its own flip condition: if judge win-rate and user escalation disagree (shadow $52\%$, escalation rising), the judge is measuring style, and the pipeline must trust escalation. Judge bias is quantifiable — if the judge comes from the same model family as the candidate and inflates its win-rate by even $3$ points, the $\ge 48\%$ shadow gate passes genuinely worse releases. Cost triggers flip fastest of all: a $+25\%$ cost/conversation rise is detectable within hours at $1\%$ canary because cost variance per conversation is far lower than escalation variance, which is why safety/economics gates belong to canary and quality gates to shadow.
+
+$$
+n_{\text{arm}} \approx \frac{(1.96+0.84)^2 \left[p_1(1-p_1)+p_2(1-p_2)\right]}{\delta^2}, \qquad \delta = 0.01 \Rightarrow n \approx 24{,}000
+$$
+
+### Failure drill: the Friday prompt that degrades one language
+
+A prompt tightening improves English containment but breaks Spanish tool-calling; pooled metrics move $0.2$ points and look fine while Spanish escalation rises $6$ points. Detection must be segmented or it does not exist: escalation, tool/schema error rate and guardrail block rate sliced by intent×language×tier per release, alerting when any cell with $\ge 500$ conversations/day diverges $>3$ points from control for $30$ minutes; drift probe on the golden set weekly, paging on $>1$-point movement without a release change. Rollback is a config-pointer flip to the previous release in under $5$ minutes, rehearsed monthly, with the expedited lane audited so it does not become the default path. The drill: inject a deliberately degraded prompt into a $1\%$ canary in staging-like production slice and verify the segmented alert fires and rollback completes before the $10\%$ step would have started.
+
+### 30-60-90 operating plan
+
+Days 0–30 (Platform lead + Support Analytics): release registry, immutable versioning of prompt+model+index+tools, per-release logging; gate is $100\%$ of production responses carrying a release ID, sliceable in dashboards. Days 31–60 (Eval lead + AI engineers): offline golden/adversarial gates and $5\%$ shadow scoring; gates are no segment regression $>1.5$ points offline, shadow win-rate $\ge 48\%$ with a judge from a different model family, and judge-vs-escalation agreement tracked on every release. Days 61–90 (SRE + Release manager): canary $1\% \to 10\% \to 50\%$ with sequential monitoring and auto-rollback triggers armed; gates are rollback drill $<5$ minutes, detection of an injected $+3$-point escalation regression within one canary step, and expedited-lane usage $<20\%$ of releases. A release that cannot be attributed cannot ship — that is the whole programme in one rule.
+
+### Sources
+
+- [Canarying releases, Google SRE Workbook](https://sre.google/workbook/canarying-releases/)
+- [Holistic evaluation of language models (HELM)](https://arxiv.org/abs/2211.09110)
+
 ## Rubric
 
 - Release unit includes prompt+model+index+tools, pinned versions — 20 pts

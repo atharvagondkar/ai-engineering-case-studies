@@ -105,6 +105,29 @@ Deploy inside the customer's cloud boundary from day one; FDE prototypes that li
 **Data access delayed by security?** Week-1 fallback: anonymised sample extracts + synthetic docs for build, contract clause for pilot data; escalate via sponsor with demo-date impact stated plainly.
 **Board asks ROI?** $207k/month capacity value at full rollout vs build/run cost; pilot-measured minutes, not vendor benchmarks.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### What would have to be wrong for the narrow slice to be the wrong bet?
+
+The recommendation rests on three measured quantities, not on enthusiasm for intake automation: the $25$ minutes per claim in intake plus status updates, the $60\%$ deflection rate, and the $46$/hour loaded adjuster cost. Monthly capacity value is
+
+$$V = 18{,}000 \times \frac{25 \times d}{60} \times 46,$$
+
+where $d$ is the fraction of that slice actually removed after adjuster review. At $d=0.60$, $V=\$207{,}000$, matching the sizing exhibit. Halve deflection to $d=0.30$ and value falls to $\$103{,}500$ per month — still material, but the board story changes from capacity release to backlog relief, because $2{,}250$ hours spread across $180$ adjusters is only about $12.5$ hours each. The flip point is lower still: if pilot minutes saved fall below $5$ per claim ($d<0.20$), monthly value drops under $\$69{,}000$ and, after exception-queue supervision and vendor run costs, the chatbot alternate deserves reopening, since contact deflection would then dominate. Volume sensitivity cuts the other way. At $12{,}000$ claims a month rather than $18{,}000$, the same $15$ minutes yields $\$138{,}000$; at a storm-driven $30{,}000$, it yields $\$345{,}000$ but classification queues and low-confidence review become the constraint, so savings per claim would probably decay exactly when volume spikes. Cost sensitivity is linear and boring: at $\$35$/hour the headline becomes $\$157{,}500$, which changes payback, not scope. The dangerous assumption is therefore deflection net of review. If adjusters re-read every extraction because amount/date accuracy is $94\%$ instead of the $\geq 98\%$ target, effective $d$ collapses toward $0.25$ even if the model looks accurate in aggregate. That is why the pilot gate should be minutes per claim against control, with draft acceptance $\geq 60\%$ as a leading indicator, rather than classification accuracy alone. Cycle time is similarly conditional: cutting $2$ of the $3.5$ document-chasing days assumes customers respond to earlier missing-document requests; if response latency is unchanged, handling minutes still fall but the $11$-day cycle barely moves, and the demo must not promise both.
+
+### Pre-mortem: the evidence summary quietly becomes a coverage recommendation
+
+Imagine week 9, after a successful demo. An adjuster, pressed for time, copies a one-page evidence summary into a denial letter; the summary had paraphrased an exclusion in stronger language than the policy, and the customer appeals with the letter attached. Detection cannot rely on complaints alone. Instrument three signals: citation coverage, requiring every factual sentence in a summary to link to a document span, alerting if coverage falls below $98\%$ of sentences; denial-letter text similarity to generated summaries, sampled daily by claims QA, with any week above $5\%$ verbatim reuse triggering review; and reopen/appeal rate on pilot claims versus control, paging the claims ops lead if the gap exceeds $2$ percentage points over a rolling $500$ claims. Rollback is surgical, not theatrical: disable evidence summaries via feature flag within one hour, keep intake classification and status drafting running, identify summaries generated since the last prompt/model change from logs, and have QA re-check open claims that received one. Re-enable only after the summariser is constrained to extractive, cited statements, exclusion language is quoted rather than paraphrased, and a $300$-claim shadow sample shows zero unsupported coverage statements. The COO and compliance owner get the incident note before customers do.
+
+### 30-60-90 after the board demo
+
+**Days 0–30 (owner: claims ops lead, FDE supporting).** Extend from $12$ pilot adjusters to two more teams only if minutes per claim beat control by at least $10$ and complaint rate is non-inferior within $1$ point. Publish accuracy by the $8$ document types weekly; any type below $92\%$ routes to human-first handling. **Days 31–60 (owner: product manager for claims platform).** Attack the largest exception queue — likely the document type driving low-confidence review — and test removing adjuster approval for missing-document requests only where extraction accuracy has held $\geq 98\%$ for four weeks. Gate: acceptance above $80\%$ and zero wrong-recipient sends in audit. **Days 61–90 (owner: COO's delegate with compliance).** Decide phase 2 scope from evidence: reserve pre-fill if extraction is trusted, assessment assistance only if citation coverage and appeal rates stayed clean. Report realised capacity as backlog and cycle-time movement, not just $V$, because $4{,}500$ theoretical hours that nobody redeploys are not savings. Renewal gate: at least $\$100{,}000$ per month in measured capacity value at the observed $d$, or an explicit decision that cycle-time improvement alone justifies expansion.
+
+### Sources
+
+- [LayoutLM: Pre-training of Text and Layout for Document Image Understanding](https://arxiv.org/abs/1912.13318)
+- [NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework)
+
 ## Rubric
 
 - Vague ask converted to scoped slice with sizing exhibit — 25 pts

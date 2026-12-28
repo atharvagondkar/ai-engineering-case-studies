@@ -4,6 +4,9 @@
 <title>Contract Review RAG Over 2M Legal Documents · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="contract-review-rag-over-2m-legal-documents">Contract Review RAG Over 2M Legal Documents</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Contract Review RAG Over 2M Legal Documents</span></nav><div class='page-meta'>AI Engineering Cases · 1,738 words · ~9 min read</div><article><h1 id="contract-review-rag-over-2m-legal-documents">Contract Review RAG Over 2M Legal Documents</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A law firm / in-house legal team holds 2M contracts (avg 18 pages) and needs: clause extraction (termination, liability cap, auto-renewal, governing law), cross-contract Q&amp;A ("which vendor contracts renew in Q3 with uncapped liability?"), and redline risk flags. Constraints: attorney-client privilege, matter-level access walls, every answer citable to page and clause, accuracy bar far above general RAG — a missed termination clause has seven-figure consequences. Latency tolerance is higher: 30s for Q&amp;A, batch overnight for portfolio scans.</p>
@@ -88,7 +91,36 @@
 <p><strong>Two retrieval modes:</strong> (1) Schema extraction runs once per contract at ingest: per-field retrieval (hybrid BM25+vector, clause-type filter) + extraction model returning value + verbatim evidence span + confidence; low-confidence fields queue for human review. Results land in a structured store (Postgres) so portfolio questions become SQL, not RAG. (2) Open Q&amp;A: query decomposition, hybrid retrieval with matter ACL filter, rerank, answer with clause-level citations; if the question is aggregate ("how many…"), route to SQL over extracted fields and cite sample contracts.</p>
 <p><strong>Verification:</strong> Extracted values must be substrings/normalisations of the evidence span (dates, amounts, durations parsed deterministically). A second model checks entailment; disagreements go to humans. Amendments linked to master agreements; effective clause = latest amendment wins, with chain shown.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Contracts -&gt; OCR/layout -&gt; clause chunks + metadata
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Contracts</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">OCR/layout</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">clause chunks + metadata</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">[Schema extraction] [Hybrid clause index]</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">value+evidence span matter ACL filter</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="290" text-anchor="middle">Postgres fields</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="290" text-anchor="middle">SQL answers Q&amp;A + clause citations</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">verifier: value in span? --no</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">human review</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Contracts -&gt; OCR/layout -&gt; clause chunks + metadata
                               |
               +---------------+---------------+
               v                               v
@@ -98,15 +130,15 @@
               v                               v
    Postgres fields -&gt; SQL answers   Q&amp;A + clause citations
               |
-   verifier: value in span? --no--&gt; human review</code></pre>
+   verifier: value in span? --no--&gt; human review</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Corpus</td><td>2M contracts × 18 pp × ~450 tok/page</td><td>~16.2B tokens; ~36M clause chunks</td></tr>
 <tr><td>OCR cost</td><td>600k scanned × 18 pp × $0.0015/page</td><td>~$16k one-off</td></tr>
 <tr><td>Embedding</td><td>36M chunks × 400 tok = 14.4B tok at $0.02/1M</td><td>~$288; storage 36M×1,024B int8 ≈ 37GB</td></tr>
 <tr><td>Schema extraction</td><td>2M × 40 fields, batched 8 fields/call ≈ 10M calls × $0.01</td><td>~$100k one-off; new contracts ~2k/day ≈ $100/day</td></tr>
-<tr><td>Human baseline</td><td>Associate review 45 min/contract × $150/hr</td><td>$112/contract → $225M for portfolio (never done)</td></tr>
-<tr><td>AI + review</td><td>$0.05 extraction + 10% flagged × 6 min review ($15)</td><td>~$1.55/contract average</td></tr>
+<tr><td>Human baseline</td><td>Associate review 45 min/contract × $150/hr</td><td>\(112/contract →\)225M for portfolio (never done)</td></tr>
+<tr><td>AI + review</td><td>\(0.05 extraction + 10% flagged × 6 min review (\)15)</td><td>~$1.55/contract average</td></tr>
 <tr><td>Q&amp;A cost/latency</td><td>8k context tokens, frontier model</td><td>~$0.04/query, 6–12s acceptable</td></tr>
 </tbody></table></div>
 <p>Accuracy targets (hypothetical eval on 500 attorney-labelled contracts): field extraction F1 ≥0.95 for dates/parties, ≥0.90 for liability caps; evidence-span correctness ≥98%; portfolio SQL answers audited by sampling 30 contracts per query class. Recall matters more than precision for risk flags: flag at confidence ≥0.5, let associates dismiss — a false flag costs 2 minutes, a missed uncapped-liability clause costs the deal.</p>
@@ -130,10 +162,24 @@
 <p><strong>Q: Client demands deletion of a matter.</strong> Crypto-shredding per-matter keys plus index purge verified by canary queries.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Worked extraction check: for a sample MSA, the system returns liability cap '12 months fees', evidence span from Section 11.2, confidence 0.93, plus amendment A3 raising the cap for data-breach claims. The associate sees original and amended values side by side; accepting takes one click, correcting feeds the labelled set. That interaction design is why review averages six minutes on flagged contracts instead of forty-five.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="when-extraction-stops-being-obviously-right">When extraction stops being obviously right</h3>
+<p>The base case is $$0.05$ of extraction plus review on $10\%\(of contracts:\)0.10\times 6\(minutes at\)$150$ per hour equals $$1.50$, for $$1.55$ per contract against $$112$ manual. Stress the review rate first. If low-confidence flags rise from $10\%$ to $40\%$, average cost becomes $$0.05+0.40\times $15=$6.05$, still eighteen times cheaper than associates reading everything. Even at a $100\%$ flag rate with six-minute evidence review, cost is $$15.05$; the design only loses its point if review expands back toward the original $45$ minutes, meaning evidence spans are not actually helping. Extraction price is similarly forgiving: a tenfold model-price rise moves $$0.05$ to $$0.50$ and total cost to about $$2.00$. The dangerous variable is silent error, not unit cost. Suppose liability-cap F1 slips from $0.90$ to $0.82$ and $2\%\(of\)2$M contracts carry a missed uncapped-liability flag. That is $40{,}000$ false negatives in the structured store, and portfolio SQL will confidently undercount exposure. If only one in a thousand such misses contributes to a seven-figure dispute, expected loss dwarfs the roughly $$221$M avoided manual-review cost comparison, which was never a real budget anyway.</p>
+<div class="math-display">\[C_{\text{contract}}=\$0.05+r_{\text{flag}}\times \frac{6}{60}\times \$150\]</div>
+<p>The recommendation flips at the margins, not the core. For a matter room under \(5{,}000\) contracts, one-off schema extraction at $$0.05$ is trivial, but building OCR layout parsing, amendment linking and review queues is not; pure clause RAG wins until portfolio questions appear. At the other end, if new-contract volume rises from $2{,}000$ to $20{,}000$ a day, prompted extraction costs about $$1{,}000$ daily and a fine-tuned extractor at $$0.01$ per contract saves roughly $$800$ a day, justifying labelled-data investment. If schema fields churn monthly, that fine-tune flips back to prompted extraction because retraining and revalidation dominate inference savings.</p>
+<h3 id="pre-mortem-amendment-a3-never-links">Pre-mortem: amendment A3 never links</h3>
+<p>A master services agreement caps liability at twelve months of fees, but amendment A3 removes the cap for data-breach claims and is scanned as a separate exhibit with a faint header. OCR reads the amount correctly, extraction stores the old cap, and a Q3 renewal query omits the riskiest vendor. Detection needs structural alarms: contracts with amendment-like titles but no parent link, extracted values whose evidence span lacks a section number, numeric fields where digits and spelled-out amounts disagree, and matter-level sampling where attorneys audit \(30\) contracts per query class. Alert if unlinked amendments exceed \(1\%\) of ingest, evidence-span correctness falls under \(98\%\), or verifier disagreement exceeds \(5\%\) for liability fields. Rollback means freezing portfolio answers for the affected matter, marking extracted fields provisional, reprocessing the amendment chain with layout-aware OCR, and notifying users who ran saved queries touching those contracts. Q&amp;A can continue with clause citations, but SQL aggregates stay disabled until a fresh \(500\)-contract labelled sample restores field F1 to at least \(0.90\) for liability caps.</p>
+<h3 id="ninety-day-rollout-inside-the-walls">Ninety-day rollout inside the walls</h3>
+<p>Days 1–30, the legal engineering lead and a senior associate label the \(500\)-contract gold set across the \(40\) fields, while the security architect proves matter walls and customer-managed keys; gate: zero cross-matter retrieval in adversarial tests and evidence spans present on \(100\%\) of extracted values. Days 31–60, the data engineer backfills born-digital contracts first, since they are \(70\%\) of the corpus, and the review-queue owner tunes flagging at confidence \(0.5\); gate: dates and parties F1 at least \(0.95\), flagged share under \(15\%\), median flagged review under six minutes. Days 61–90, scanned contracts and amendments enter, owned by the OCR pipeline engineer, with portfolio SQL opened to partners only after sampled audits match attorney counts on at least \(29\) of \(30\) contracts per query class.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/1912.13318">LayoutLM: Pre-training of Text and Layout for Document Image Understanding</a></li>
+<li><a href="https://arxiv.org/abs/2103.06268">CUAD: An Expert-Annotated NLP Dataset for Legal Contract Review</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: clause-aware chunking, schema extraction to SQL, evidence spans, amendment handling, recall-biased flagging. Weak: generic chunk-and-embed RAG for aggregate questions. Closing: "Parse contracts into addressable clauses, extract a 40-field schema once with verbatim evidence, answer portfolio questions in SQL and open questions with clause-cited RAG, humans only on low confidence. That's about $1.55 per contract against $112 manual, with every number traceable to a page an attorney can check."</p></article><nav class='pager'><a href='0002-support-copilot-deflect-tickets-without-angering-customers.html'>&larr; Support Copilot: Deflect Tickets Without Angering Customers</a><a class='next' href='0004-real-time-news-rag-with-60-second-freshness.html'>Real-Time News RAG With 60-Second Freshness &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#when-extraction-stops-being-obviously-right'>When extraction stops being obviously right</a><a class='toc-3' href='#pre-mortem-amendment-a3-never-links'>Pre-mortem: amendment A3 never links</a><a class='toc-3' href='#ninety-day-rollout-inside-the-walls'>Ninety-day rollout inside the walls</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -88,6 +88,35 @@ Storing inferred sensitive attributes; asserting stale facts confidently ("your 
 
 Creepiness exhibit: mentioning a stored preference only when it changes the answer — aisle seat during flight booking — rates helpful; surfacing unrelated memories ('hope your daughter enjoyed her recital') unprompted rates intrusive in user testing. The relevance threshold for memory injection is tuned on that distinction, with a per-user 'memory mentions' setting from proactive to only-when-asked.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Cheap per message, expensive when wrong
+
+The memory layer costs about USD $0.0024$ per message: USD $0.002$ for injecting roughly $600$ tokens of retrieved memory, plus extraction spread across traffic. Extraction is $12$ million small-model calls daily at USD $0.0015$, or USD $18{,}000$ per day. If users start twice as many conversations — $12$ rather than $6$ per day — extraction doubles to USD $36{,}000$ daily, yet per-message cost rises by only about USD $0.00036$ across $50$ million daily messages. Finance will notice; the architecture does not flip. Doubling injected memories from top-$8$ to top-$16$ is more consequential: context grows toward $1{,}200$ tokens, retrieval-context cost roughly doubles, and irrelevant memories get more chances to sound creepy. That change needs evidence, not intuition.
+
+$$C_{\mathrm{msg}}\approx0.002+\frac{18{,}000}{50{,}000{,}000}\approx0.00236\ \text{dollars}$$
+
+Volume sensitivity is manageable until write discipline fails. At $40$ facts per user monthly, $2$ million users create about $960$ million facts yearly and roughly $1.1$ TB including embeddings. If the extractor becomes chatty and stores $100$ facts monthly, volume reaches $2.4$ billion facts and about $2.8$ TB yearly, while retrieval precision probably falls faster than storage cost rises. The real flip variable is error. A wrong-memory assertion rate of $0.5\%$ sounds tiny, but across $50$ million messages daily it is $250{,}000$ wrong assertions a day. If audited wrong recall exceeds $0.5\%$, or task-success lift falls below two points from the $81\%$ versus $74\%$ hypothetical, disable the offending memory category. If work/personal leakage appears at all in red-team tests, semantic injection stops until scoping is re-proved. Memory must earn relevance; otherwise the no-memory alternate wins.
+
+### Pre-mortem: the helpful fact from the wrong life
+
+A user asks on a shared family tablet for a restaurant near “the office”. The assistant retrieves a work project codename, a colleague's name and a medical appointment from episodic memory, then blends them into one fluent answer. Nothing was hacked; context tags and profile unlock failed socially before they failed technically. Detection uses canary personas whose work facts must never surface in family prompts, weekly leakage probes across context tags, delete-verification queries, and user reports tagged “wrong memory” or “too personal”. Thresholds are unforgiving: any cross-user retrieval is a severity-one incident, context leakage above $0.1\%$ in probes freezes proactive memory mentions, and failed hard-delete canaries block new memory writes.
+
+Rollback begins by switching affected users to only-when-asked memory, then disabling episodic injection while keeping explicit profile preferences visible and editable. Freeze extractor writes so a bad policy cannot keep depositing facts, purge derived summaries for the implicated entity, and re-run canary queries against stores, indexes and summaries. Restore categories one at a time — preferences first, people and health-adjacent facts last — only after longitudinal personas pass recall, contradiction, forgetting and creepiness scoring.
+
+### 30-60-90 days
+
+**Days 1–30 — Privacy Engineering Lead and Memory Platform Lead.** Ship tiered stores, per-user envelope keys, view/edit/delete/export, and canary verification. Gate: delete probes return nothing across every tier, retrieval adds no more than $120$ ms at p95, and extractor precision on sampled facts exceeds $95\%$.
+
+**Days 31–60 — Machine Learning Lead and User Researcher.** Run longitudinal personas and a controlled A/B test by memory category. Gate: task success improves by at least four points, repeat-information requests fall, wrong-memory assertions stay below $0.5\%$, and creepiness ratings do not worsen.
+
+**Days 61–90 — Product Manager and Support Lead.** Roll out context controls, shared-device profiles and proactive-mention settings; publish a plain-language memory dashboard. Gate: $90$-day retention lift is positive, memory-related complaints stay below an agreed per-$10{,}000$-user ceiling, and no category survives solely because it demos well.
+
+### Sources
+
+- [Packer et al., “MemGPT: Towards LLMs as Operating Systems”](https://arxiv.org/abs/2310.08560)
+- [Park et al., “Generative Agents: Interactive Simulacra of Human Behavior”](https://arxiv.org/abs/2304.03442)
+
 ## Rubric and 60–90s closing
 
 Strong: tiered memory, write policy, supersession, scoped retrieval, verified forgetting, creepiness/leakage eval. Weak: "embed chat history in Pinecone". Closing: "Extract facts through a policy filter into profile, episodic and procedural tiers; retrieve a few dated memories per query; supersede contradictions instead of overwriting; and make view, export and hard-delete real, verified operations. Memory earns its keep with measurably higher task success — and loses trust instantly when it is wrong, stale or creepy, so precision beats recall."

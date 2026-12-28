@@ -4,6 +4,9 @@
 <title>FDE: Bespoke Build for One Customer vs Reusable Platform · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="fde-bespoke-build-for-one-customer-vs-reusable-platform">FDE: Bespoke Build for One Customer vs Reusable Platform</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; Forward Deployed Engineering &rsaquo; <span>FDE: Bespoke Build for One Customer vs Reusable Platform</span></nav><div class='page-meta'>Forward Deployed Engineering · 1,766 words · ~9 min read</div><article><h1 id="fde-bespoke-build-for-one-customer-vs-reusable-platform">FDE: Bespoke Build for One Customer vs Reusable Platform</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Your largest customer ($1.8M ARR, renewal in 5 months) demands a bespoke workflow: agent integrated with their proprietary claims engine, custom approval chains, and a UI matching their internal design system. Engineering estimates 10 weeks bespoke. The product team wants those 10 weeks for platform features serving 40 other customers. You are the FDE who must recommend. Objective: keep the flagship customer, avoid forking the product into unmaintainable bespoke code, and set a precedent you can defend to the next customer who asks.</p>
@@ -86,13 +89,48 @@
 <h2 id="structure">Structure</h2>
 <p>Decompose the demand into config, adapter, extension and true bespoke; price each in build + maintenance; generalise what repeats, isolate what is unique behind stable interfaces, refuse what forks the core. The decision is portfolio economics, not customer-pleasing.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Bespoke demand decomposed:
+<figure class="diagram"><svg viewBox="0 0 860 572" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">Bespoke demand decomposed:</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">approval chains</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">platform rules engine (reuse 8-12)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">claims integration</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">adapter behind tool interface</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="290" text-anchor="middle">custom UI</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="290" text-anchor="middle">theming tokens (all enterprise)</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">proprietary scoring</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">customer extension module + fee</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">Platform-shaped 11 wks, no fork vs bespoke 10 wks + fork</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="542" text-anchor="middle">Precedent: extension points yes, core fork no</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Bespoke demand decomposed:
   approval chains -&gt; platform rules engine (reuse 8-12)
   claims integration -&gt; adapter behind tool interface
   custom UI -&gt; theming tokens (all enterprise)
   proprietary scoring -&gt; customer extension module + fee
 Platform-shaped 11 wks, no fork  vs  bespoke 10 wks + fork
-Precedent: extension points yes, core fork no</code></pre>
+Precedent: extension points yes, core fork no</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="decomposition-exhibit">Decomposition exhibit</h3>
 <div class='table-wrap'><table><thead><tr><th>Demand element</th><th>Nature</th><th>Bespoke cost</th><th>Platform-shaped cost</th><th>Reuse</th></tr></thead><tbody>
@@ -144,6 +182,20 @@ Precedent: extension points yes, core fork no</code></pre>
 <p><strong>Extension module causes production incident?</strong> Isolation, timeouts, kill-switch per extension; core SLO protected; customer logic debugged jointly under services terms.</p>
 <p><strong>Next customer demands same treatment?</strong> Same decomposition, same extension points — precedent works in your favour now.</p>
 <p><strong>Renewal still at risk after delivery?</strong> Adoption/value metrics from workflow usage; executive review with measured cycle-time improvement.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="portfolio-economics-under-less-convenient-assumptions">Portfolio economics under less convenient assumptions</h3>
+<p>The headline comparison is \(10\) weeks bespoke plus a fork versus \(11\) weeks platform-shaped with no fork, against $$1.8$M ARR with $35\%$ churn probability if refused, an expected loss of $$630{,}000$ per year. Attack the churn figure first: if the sponsor's threat is bluff and true churn probability without the feature is $10\%$, expected loss falls to $$180{,}000$, and refusing or deferring becomes respectable — which is why the FDE should test renewal-criticality with the sponsor's own workflow data rather than accepting the adjective. If churn probability is $60\%$, expected loss is $$1.08$M and even the fork starts to look purchasable, though platform-shaped still dominates because it delivers the same workflow one week later. Maintenance sensitivity: fork cost is estimated at $+30\%$ support/upgrade burden, about $$140{,}000$/year growing. Over a three-year horizon that is roughly</p>
+<div class="math-display">\[\$140{,}000 \times (1 + 1.15 + 1.32) \approx \$486{,}000\]</div>
+<p>if growth compounds at \(15\%\) annually, before counting delayed platform upgrades for this customer. Reuse sensitivity cuts the other way: the rules engine returns about \(16\) engineer-weeks if \(8\) customers each save \(2\) weeks; if only \(3\) customers ever need approval chains, return falls to \(6\) weeks against the \(2\) extra weeks spent generalising (\(4\) versus \(2\) hard-coded), still positive but no longer a landslide. The flip condition is therefore narrow: bespoke wins only if reuse is near zero, churn risk is both high and immediate, and the customer contractually pays fork maintenance at a margin that compensates \(40\) other customers' delayed roadmap. Absent all three, decomposition wins. The one-week delta also deserves honesty: if platform-shaped slips to \(14\) weeks while bespoke would have shipped in \(10\), and renewal is in \(5\) months, schedule risk becomes the argument — mitigated by delivering approval chains first as the renewal-critical slice.</p>
+<h3 id="drill-the-customer-extension-takes-down-the-shared-core">Drill: the customer extension takes down the shared core</h3>
+<p>Pre-mortem: the proprietary scoring extension, running as a customer module, begins timing out under month-end claims volume; retries from the core amplify load and other tenants see latency. Detection: per-extension latency and error budgets, alerting when extension p95 exceeds its timeout budget or error rate passes \(1\%\) over \(15\) minutes; tenant-level SLO dashboards proving core health for the other \(40\) customers, because "is it just us?" is the first question; and circuit-breaker trip events paged to platform on-call. Rollback: kill-switch disables the scoring extension, workflow falls back to manual scoring queue for that customer only, core and other tenants unaffected — that isolation is the entire point of the architecture. The extension is re-enabled after load testing at \(3\times\) observed month-end volume and a hard concurrency cap. Contractually, debugging customer logic happens under the services agreement, but the platform team owns isolation guarantees; the drill rehearses both halves so an incident does not become a blame negotiation.</p>
+<h3 id="30-60-90-build-the-platform-shape-prove-the-precedent">30-60-90: build the platform shape, prove the precedent</h3>
+<p><strong>Days 0–30 (owner: product manager with FDE).</strong> Decomposition agreed with sponsor, rules-engine design reviewed against the \(8\)–\(12\) customer reuse list, extension API versioning and services-fee terms in contract language. Gate: sponsor signs the platform-shaped plan with the \(11\)-week timeline and upgrade-safety rationale, not a fork promise sales made earlier. <strong>Days 31–60 (owner: platform engineering).</strong> Approval rules engine and theming tokens built as platform features; claims adapter behind the tool interface; proprietary scoring isolated as customer extension. Gates: extension isolation tests pass, including timeout and kill-switch drills; no customer-specific code in core, verified by repository checks. <strong>Days 61–90 (owner: FDE with customer sponsor).</strong> Workflow live for the flagship, adoption and cycle-time metrics reported for the renewal review, and the next customer's similar ask handled with the same decomposition template. Gate: percentage of customer-specific code behind versioned interfaces above \(95\%\), and renewal conversation grounded in measured workflow value. The precedent sentence — extension points yes, core fork no — is now evidence, not policy.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://12factor.net/">The Twelve-Factor App</a></li>
+<li><a href="https://martinfowler.com/articles/microservices.html">Microservices</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Demand decomposed config/adapter/extension/bespoke — 25 pts</li>
@@ -155,7 +207,7 @@ Precedent: extension points yes, core fork no</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Decomposition changes the answer: of the ten-week bespoke demand, approval chains are a rules engine eight to twelve customers need, the UI is theming, the claims integration is an adapter pattern, and only the scoring rule is truly proprietary. Platform-shaped build is eleven weeks — one week more — with no fork, sixteen engineer-weeks returned across the next customers, and the proprietary rule isolated as a paid customer extension behind a versioned API. Against $630k of expected churn loss, that keeps the flagship and sets a precedent we can defend: workflows on extension points, never a forked core."</p></article><nav class='pager'><a href='0048-fde-adoption-handover-and-runbook-design-after-launch.html'>&larr; FDE: Adoption, Handover and Runbook Design After Launch</a><a class='next' href='0050-fde-multi-customer-prioritisation-and-the-product-feedback-loop.html'>FDE: Multi-Customer Prioritisation and the Product Feedback Loop &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#decomposition-exhibit'>Decomposition exhibit</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#decomposition-exhibit'>Decomposition exhibit</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#portfolio-economics-under-less-convenient-assumptions'>Portfolio economics under less convenient assumptions</a><a class='toc-3' href='#drill-the-customer-extension-takes-down-the-shared-core'>Drill: the customer extension takes down the shared core</a><a class='toc-3' href='#30-60-90-build-the-platform-shape-prove-the-precedent'>30-60-90: build the platform shape, prove the precedent</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

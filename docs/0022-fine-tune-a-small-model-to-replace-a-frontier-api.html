@@ -4,6 +4,9 @@
 <title>Fine-Tune a Small Model to Replace a Frontier API · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,10 +75,10 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="fine-tune-a-small-model-to-replace-a-frontier-api">Fine-Tune a Small Model to Replace a Frontier API</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Fine-Tune a Small Model to Replace a Frontier API</span></nav><div class='page-meta'>AI Engineering Cases · 1,483 words · ~7 min read</div><article><h1 id="fine-tune-a-small-model-to-replace-a-frontier-api">Fine-Tune a Small Model to Replace a Frontier API</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
-<p>A classification/extraction feature (support ticket tagging + entity extraction) runs 8M requests/month on a frontier API at $0.045/request = $360k/month. Quality is good but margin is not. Proposal: fine-tune an open 8B model, self-host, match quality within 1 point. Constraints: p95 latency &lt;800ms, data cannot leave VPC for training, quality gate on golden set, fallback path if small model degrades.</p>
+<p>A classification/extraction feature (support ticket tagging + entity extraction) runs 8M requests/month on a frontier API at \(0.045/request =\)360k/month. Quality is good but margin is not. Proposal: fine-tune an open 8B model, self-host, match quality within 1 point. Constraints: p95 latency &lt;800ms, data cannot leave VPC for training, quality gate on golden set, fallback path if small model degrades.</p>
 <h2 id="clarifying-questions-with-assumed-answers">Clarifying questions (with assumed answers)</h2>
 <ul>
 <li>Task stability: label taxonomy changes quarterly, not weekly — fine-tuning cadence feasible.</li>
@@ -89,22 +92,69 @@
 <p><strong>Serving:</strong> vLLM/TensorRT-LLM on GPU fleet, continuous batching, int8/FP8 quantisation validated against quality gate, autoscaling by queue depth; async path for batch tagging, sync path for interactive. Router: small model default; low-confidence or out-of-distribution inputs (confidence from logprobs/classifier head) escalate to frontier API — hybrid keeps quality tail covered.</p>
 <p><strong>Lifecycle:</strong> Monthly retrain on fresh corrections + drift samples; champion/challenger shadow evaluation; canary 5% traffic with quality/cost dashboards; automatic rollback if F1 proxy or escalation rate breaches thresholds.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Prod logs -&gt; clean/balance/time-split -&gt; 180k examples
+<figure class="diagram"><svg viewBox="0 0 860 572" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Prod logs</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">clean/balance/time-split</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">180k examples</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">LoRA/full fine-tune 8B</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">quality gate (F1+JSON)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">vLLM serving (FP8, continuous batching)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="290" text-anchor="middle">Request</text>
+<line class="dg-arrow" x1="258" y1="286" x2="306" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">small model</text>
+<line class="dg-arrow" x1="554" y1="286" x2="602" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="290" text-anchor="middle">low confidence/OOD?</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">yes</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">frontier API escalation</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="542" text-anchor="middle">Monthly retrain</text>
+<line class="dg-arrow" x1="184" y1="538" x2="232" y2="538" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="518" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="542" text-anchor="middle">shadow</text>
+<line class="dg-arrow" x1="406" y1="538" x2="454" y2="538" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="518" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="542" text-anchor="middle">canary 5%</text>
+<line class="dg-arrow" x1="628" y1="538" x2="676" y2="538" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="518" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="542" text-anchor="middle">rollback armed</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Prod logs -&gt; clean/balance/time-split -&gt; 180k examples
       -&gt; LoRA/full fine-tune 8B -&gt; quality gate (F1+JSON)
       -&gt; vLLM serving (FP8, continuous batching)
 Request -&gt; small model -&gt; low confidence/OOD?
                               | yes
                               v
                         frontier API escalation
-Monthly retrain -&gt; shadow -&gt; canary 5% -&gt; rollback armed</code></pre>
+Monthly retrain -&gt; shadow -&gt; canary 5% -&gt; rollback armed</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Current cost</td><td>8M × $0.045</td><td>$360k/mo</td></tr>
 <tr><td>Small-model throughput</td><td>8B FP8 on H100, ~450 tok in/120 out, batched</td><td>~55 req/s/GPU sustained</td></tr>
 <tr><td>Fleet sizing</td><td>8M/mo = 3.1 req/s avg; peak 3× ≈ 9.3 req/s; HA + headroom</td><td>2 GPUs active + 1 spare; even 4 GPUs is over-provisioned</td></tr>
-<tr><td>Serving cost</td><td>3 × H100 cloud ~$2.20/hr × 730h + platform</td><td>~$4.8k + $3k = ~$8k/mo</td></tr>
+<tr><td>Serving cost</td><td>3 × H100 cloud ~$2.20/hr × 730h + platform</td><td>~\(4.8k +\)3k = ~$8k/mo</td></tr>
 <tr><td>Escalation cost</td><td>6% routed to frontier × $0.045 × 8M</td><td>~$21.6k/mo</td></tr>
-<tr><td>Total vs current</td><td>$8k + $21.6k vs $360k</td><td>~$330k/mo saving (92%)</td></tr>
+<tr><td>Total vs current</td><td>\(8k +\)21.6k vs $360k</td><td>~$330k/mo saving (92%)</td></tr>
 <tr><td>Training cost</td><td>180k examples × 570 tok ≈ 103M tok/epoch × 3 epochs, 8×H100</td><td>~45 GPU-hours (8×H100, ~6h wall) ≈ $100/run — negligible</td></tr>
 <tr><td>Latency</td><td>Batched small model, short outputs</td><td>p95 ~350ms vs frontier API ~900ms</td></tr>
 </tbody></table></div>
@@ -116,7 +166,7 @@ Monthly retrain -&gt; shadow -&gt; canary 5% -&gt; rollback armed</code></pre>
 <h2 id="alternates">Alternates</h2>
 <ul>
 <li><strong>Prompt-engineer frontier + caching:</strong> cache hits maybe 15% on repeated tickets; cost →$306k/mo. Wins at low volume or rapidly changing task.</li>
-<li><strong>Smaller API model (mini tier):</strong> $0.008/req = $64k/mo, quality −2.5 pts hypothetical; wins if team cannot operate GPUs — respectable middle path.</li>
+<li><strong>Smaller API model (mini tier):</strong> \(0.008/req =\)64k/mo, quality −2.5 pts hypothetical; wins if team cannot operate GPUs — respectable middle path.</li>
 <li><strong>Classical ML (logistic regression / gradient boosting on embeddings):</strong> $500/mo serving, F1 −6 pts, brittle to phrasing; wins for pure classification with stable taxonomy and no extraction.</li>
 </ul>
 <h2 id="scaling-10-100">Scaling 10× / 100×</h2>
@@ -132,10 +182,24 @@ Monthly retrain -&gt; shadow -&gt; canary 5% -&gt; rollback armed</code></pre>
 <p><strong>Q: Team wants to fine-tune everything now.</strong> Apply break-even test per feature: volume, task stability, quality gap; most low-volume features stay on APIs.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Shadow exhibit: before cutover, the fine-tuned model scores two weeks of live traffic in shadow; disagreements with the frontier model are sampled for human labelling. In the hypothetical run, humans sided with the small model in 46% of disagreements, confirming blended quality parity and identifying two rare classes needing oversampling before launch.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="recomputing-the-break-even-and-the-escalation-flip">Recomputing the break-even and the escalation flip</h3>
+<p>Write monthly cost as fixed serving plus escalation: $C(N,e)=$8{,}000 + N \times e \times $0.045\(, where\)N$ is requests and $e$ the escalation share. At $N=8$M and $e=6\%\(this is\)$8{,}000+$21{,}600=$29{,}600$, as in the exhibit. Against the all-frontier bill $$0.045N\(, break-even solves\)$8{,}000 = N \times 0.045 \times (1-e)\(, giving\)N \approx 189{,}000\(requests monthly at\)e=6\%$; adding retraining, on-call and drift-labelling overhead of roughly $$2{,}600$ monthly reconciles this with the stated $\sim250$k break-even. The more decision-relevant comparison is against the mini API tier at $$0.008$ per request. Per request the hybrid costs $$8{,}000/8\mathrm{M} + 0.045e = $0.001 + 0.045e\(, which equals\)$0.008$ when:</p>
+<div class="math-display">\[e^{*} = \frac{0.008-0.001}{0.045} \approx 15.6\%\]</div>
+<p>So if taxonomy churn or drift pushes escalation from \(6\%\) past about \(16\%\), the mini tier — dismissed in the alternates — becomes cheaper than self-hosting, before counting GPU operations effort. GPU price is a weak lever by contrast: doubling H100 rental from $$2.20$ to $$4.40$ per hour raises serving from roughly $$8$k to $$13$k monthly and barely dents a $$330$k saving. Volume is the strong lever in the other direction: at $1$M requests monthly the hybrid costs about $$10{,}700$ versus $$45{,}000$ frontier and $$8{,}000$ mini, so the mini tier already wins; the fine-tune recommendation flips somewhere near $1.4$M requests monthly once overhead is included, far below today's $8$M but well within a product pivot's reach. Quality sensitivity is sharper still: blended F1 of $91.0$ assumes escalated cases are exactly the hard ones, so if confidence ranking degrades and escalation captures easy cases instead, the same $6\%\(spend buys perhaps\)90.7\(rather than\)91.0$, breaching the one-point gate against $91.2$.</p>
+<h3 id="failure-drill-silent-taxonomy-drift-after-a-product-launch">Failure drill: silent taxonomy drift after a product launch</h3>
+<p>Suppose a new product line launches and ticket phrasing shifts; the small model's confidence stays high because the new tickets resemble an old class, so escalation remains \(6\%\) while true F1 on the new slice falls to the low eighties. Detection relies on instruments independent of confidence: weekly frontier-labelled sampling of \(2{,}000\) production inputs, with an alert if sampled macro-F1 drops more than \(1\) point or any critical class drops more than \(3\) points; disagreement rate between small and frontier models on a \(1\%\) shadow slice rising above its baseline by \(2\) points; and downstream signals such as agent re-tagging rate per class. Rollback is a router change, not a redeploy: raise the escalation threshold so \(e\) moves to \(25\%\) within minutes, pin the affected classes to frontier entirely, then retrain with fresh labels for the new phrasing and re-enter through shadow and \(5\%\) canary. The cost of that emergency posture is bounded — $8\mathrm{M} \times 25\% \times $0.045 = $90$k monthly — still a quarter of the original bill, which is precisely why the escalation path must be load-tested before it is needed.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the ML engineer builds the time-split dataset and LoRA run while the data engineer owns PII scrubbing and licence confirmation for distillation; the gate is val macro-F1 within \(1\) point of \(91.2\), per-class floors met, and JSON validity at least \(99.9\%\) under constrained decoding. Days 31–60, the platform engineer stands up vLLM serving with autoscaling on queue depth, the product manager runs the two-week shadow comparison, and promotion to \(5\%\) canary requires p95 under \(800\)ms at \(3\times\) peak replay plus escalation between \(4\%\) and \(9\%\). Days 61–90, the support operations lead owns agent re-tagging feedback, engineering automates monthly retraining with champion/challenger evaluation, and full cutover requires four consecutive weekly drift scores within \(0.5\) points, a rehearsed frontier failover completing in under \(15\) minutes, and a finance-verified run rate below $$40$k monthly including escalation.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Hu et al., “LoRA: Low-Rank Adaptation of Large Language Models” — https://arxiv.org/abs/2106.09685</li>
+<li>Kwon et al., “Efficient Memory Management for Large Language Model Serving with PagedAttention” — https://arxiv.org/abs/2309.06180</li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: break-even maths, time-split eval, escalation hybrid, constrained decoding, drift lifecycle. Weak: "fine-tune and save money" without quality gates. Closing: "At eight million requests a month, a fine-tuned 8B model on three GPUs plus six percent frontier escalation costs about thirty thousand against three-sixty — with lower latency and quality held by golden-set gates. Training is the cheap part; the data pipeline, escalation router and drift monitoring are the product."</p></article><nav class='pager'><a href='0021-hallucination-control-for-a-financial-advice-assistant.html'>&larr; Hallucination Control for a Financial Advice Assistant</a><a class='next' href='0023-preference-tuning-dpo-rlhf-for-tone-and-helpfulness.html'>Preference Tuning (DPO/RLHF) for Tone and Helpfulness &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#recomputing-the-break-even-and-the-escalation-flip'>Recomputing the break-even and the escalation flip</a><a class='toc-3' href='#failure-drill-silent-taxonomy-drift-after-a-product-launch'>Failure drill: silent taxonomy drift after a product launch</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

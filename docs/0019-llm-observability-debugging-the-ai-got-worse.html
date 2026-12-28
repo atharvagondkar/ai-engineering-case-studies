@@ -4,6 +4,9 @@
 <title>LLM Observability: Debugging 'The AI Got Worse' · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="llm-observability-debugging-the-ai-got-worse">LLM Observability: Debugging 'The AI Got Worse'</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>LLM Observability: Debugging 'The AI Got Worse'</span></nav><div class='page-meta'>AI Engineering Cases · 1,687 words · ~8 min read</div><article><h1 id="llm-observability-debugging-the-ai-got-worse">LLM Observability: Debugging 'The AI Got Worse'</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Production LLM feature, 5M requests/day. Support reports quality dropped this week; no deploy by your team. Causes could be: provider model update, prompt/config drift, retrieval corpus change, traffic mix shift, upstream data breakage, or perception noise. Build observability that localises the cause within an hour. Constraints: PII in prompts, logging cost at scale, multiple teams/models/prompts in production.</p>
@@ -90,12 +93,47 @@
 <p><strong>Debugging workflow:</strong> Alert → check change timeline → segment quality by model version/prompt version/traffic cluster/language → replay: rerun sampled failing inputs against previous prompt/model/index snapshot in sandbox → isolate variable → fix/rollback → add regression cases to eval suite.</p>
 <p><strong>Cost/latency observability:</strong> Tokens and cost per request by feature/team/model; cache hit rates; p50/p95 latency by span; budget alerts. Quality-per-dollar tracked so model swaps are judged on both.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Request -&gt; trace spans (retrieval/prompt/model/tools)
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Request</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">trace spans (retrieval/prompt/model/tools)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">quality signals: deterministic + 1% judge sample</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">drift metrics (mix/language/retrieval scores)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="290" text-anchor="middle">Alert</text>
+<line class="dg-arrow" x1="258" y1="286" x2="306" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">change timeline</text>
+<line class="dg-arrow" x1="554" y1="286" x2="602" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="290" text-anchor="middle">segment by version/language</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">replay failing inputs vs old snapshot</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="458" text-anchor="middle">isolate variable</text>
+<line class="dg-arrow" x1="258" y1="454" x2="306" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="434" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">fix/rollback</text>
+<line class="dg-arrow" x1="554" y1="454" x2="602" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="434" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="458" text-anchor="middle">eval cases</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Request -&gt; trace spans (retrieval/prompt/model/tools)
       -&gt; quality signals: deterministic + 1% judge sample
       -&gt; drift metrics (mix/language/retrieval scores)
 Alert -&gt; change timeline -&gt; segment by version/language
       -&gt; replay failing inputs vs old snapshot
-      -&gt; isolate variable -&gt; fix/rollback -&gt; eval cases</code></pre>
+      -&gt; isolate variable -&gt; fix/rollback -&gt; eval cases</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Trace volume</td><td>5M req/day × 3KB metadata</td><td>15GB/day metadata; bodies sampled 5% × 8KB = 2GB/day</td></tr>
@@ -128,10 +166,27 @@ Alert -&gt; change timeline -&gt; segment by version/language
 <p><strong>Q: Cost spiked 40% with flat quality.</strong> Token/cost spans localise: prompt template grew, cache hit rate fell, or retry loop — each has a distinct signature.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Segmentation exhibit: overall quality can fall while every segment improves if traffic mix shifts toward harder queries — Simpson's paradox in production form. Dashboards therefore show mix-adjusted quality alongside raw quality, and alerts fire on within-segment drops, preventing a marketing campaign's harder traffic from triggering a false rollback of a healthy release.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="sampling-is-powerful-until-the-segment-gets-small">Sampling is powerful until the segment gets small</h3>
+<p>Continuous judging is startlingly affordable at this scale. Sampling \(1\%\) of \(5\) million daily requests gives \(50{,}000\) judged items; at USD \(0.006\) each, that is USD \(300\) daily. With judge-score standard deviation \(18\), standard error is \(18/\sqrt{50{,}000}\approx0.08\) points, so a half-point global shift is visible the same day. Cut sampling to \(0.1\%\) and cost falls to USD \(30\) daily, while standard error rises to about \(0.25\) points — still enough to detect half-point moves over a day, though with less segment detail. The flip appears in slices. A language carrying \(2\%\) of traffic contributes only \(1{,}000\) judged items daily at \(1\%\) sampling, giving standard error near \(0.57\) points. A one-point drop in that language is suggestive, not conclusive; stratified oversampling of small but important segments beats uniformly raising the global rate.</p>
+<div class="math-display">\[\mathrm{SE}=\frac{18}{\sqrt{50{,}000}}\approx0.08,\qquad \mathrm{SE}_{2\%\ \mathrm{segment}}\approx\frac{18}{\sqrt{1{,}000}}\approx0.57\]</div>
+<p>Storage sensitivity is dominated by bodies, not metadata. Metadata is about \(15\) GB daily; sampled bodies at \(5\%\) add roughly \(2\) GB. Store every \(8\) KB body and bodies alone become about \(40\) GB daily before replication, alongside a much larger PII liability. If judge cost rises from USD \(0.006\) to USD \(0.02\), daily judging becomes USD \(1{,}000\); still small against \(5\) million requests, but enough to justify distilled judges for routine scoring and frontier judges for calibration. The design flips to a vendor platform only if trace volume, retention or team capacity makes internal columnar storage and replay tooling slower to operate than the contract — not because dashboards look nicer.</p>
+<h3 id="drill-groundedness-falls-nobody-deployed">Drill: groundedness falls, nobody deployed</h3>
+<p>At 14:00, sampled groundedness drops from \(84\) to \(76\) over six hours. Support says “the AI got worse”; the product team has shipped nothing. The change timeline shows an index rebuild at the drop's start, retrieval-score distribution has shifted, and one language accounts for most of the fall while others are flat. Detection thresholds are quality burn-rate alerts with segment breakdowns, retrieval population stability index above \(0.2\), refusal or empty-response rate moving beyond its control band, and judge calibration rescoring to exclude judge drift. Replay \(500\) failing inputs against the previous index, prompt and model snapshots; in the case, the old index restores groundedness to about \(83\), isolating chunking as the culprit.</p>
+<p>Rollback promotes the previous index snapshot, freezes ingestion changes, and adds a retrieval-quality gate before future index promotion. If replay instead implicates a provider model version, pin or route traffic to the alternate provider and present version strings plus output-distribution fingerprints as evidence. The incident closes only when the failing inputs become eval cases and the dashboard shows mix-adjusted quality, so a later traffic-mix shift does not trigger a false rollback through Simpson's paradox.</p>
+<h3 id="30-60-90-days">30-60-90 days</h3>
+<p><strong>Days 1–30 — Observability Platform Lead and Site Reliability Engineer.</strong> Ship the trace schema with prompt, model, index, retrieval and flag versions on every request; redact bodies and sample them. Gate: at least \(99\%\) of requests carry complete version fields, and an engineer can segment quality by language and version in under five minutes.</p>
+<p><strong>Days 31–60 — Evaluation Lead and Retrieval Lead.</strong> Add stratified judge sampling, drift metrics, change timeline and replay tooling. Gate: half-point global shifts are detectable same-day, small segments have explicit power labels, and replay of \(500\) inputs across four variants stays near USD \(40\).</p>
+<p><strong>Days 61–90 — Product Team Leads and Finance Partner.</strong> Add quality-per-dollar, per-team cost attribution and burn-rate alerts with runbooks. Gate: a game-day regression is localised within one hour, alert precision is reviewed weekly, and no alert fires without segment context.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://opentelemetry.io/docs/specs/otel/">OpenTelemetry, “Specification”</a></li>
+<li><a href="https://www.w3.org/TR/trace-context/">World Wide Web Consortium, “Trace Context”</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: versioned trace schema, change timeline, sampled judging with power maths, drift/segmentation, replay. Weak: "add logging and a dashboard". Closing: "'The AI got worse' is answerable when every request carries its prompt, model, index and retrieval versions, quality is judged continuously on a sample, and changes share one timeline. Segment, replay, isolate the variable — thirty-five minutes to root cause instead of a week of anecdotes, for a few hundred dollars a day."</p></article><nav class='pager'><a href='0018-guardrails-for-a-consumer-ai-companion-at-scale.html'>&larr; Guardrails for a Consumer AI Companion at Scale</a><a class='next' href='0020-synthetic-eval-data-without-fooling-yourself.html'>Synthetic Eval Data Without Fooling Yourself &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#sampling-is-powerful-until-the-segment-gets-small'>Sampling is powerful until the segment gets small</a><a class='toc-3' href='#drill-groundedness-falls-nobody-deployed'>Drill: groundedness falls, nobody deployed</a><a class='toc-3' href='#30-60-90-days'>30-60-90 days</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

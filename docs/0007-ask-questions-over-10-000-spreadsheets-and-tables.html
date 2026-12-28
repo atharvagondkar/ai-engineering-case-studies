@@ -4,6 +4,9 @@
 <title>Ask Questions Over 10,000 Spreadsheets and Tables · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="ask-questions-over-10-000-spreadsheets-and-tables">Ask Questions Over 10,000 Spreadsheets and Tables</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Ask Questions Over 10,000 Spreadsheets and Tables</span></nav><div class='page-meta'>AI Engineering Cases · 1,665 words · ~8 min read</div><article><h1 id="ask-questions-over-10-000-spreadsheets-and-tables">Ask Questions Over 10,000 Spreadsheets and Tables</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Finance/ops teams hold 10,000 spreadsheets (plus warehouse tables) and ask: "total Q3 travel spend by department vs budget", "which SKUs had margin below 10% in March?" Answers must show the computation, not just a number. Constraints: sheets are messy (merged cells, title rows, units in headers, multiple tables per sheet, formulas vs values), permissions per file, numbers must be exact — an LLM doing arithmetic over pasted rows is unacceptable.</p>
@@ -88,12 +91,53 @@
 <p><strong>Query path:</strong> 1) Table discovery: hybrid search over catalog → top-10 candidate tables with schemas. 2) Planning: model selects tables, joins only on plausible keys (validated against value overlap), writes SQL (DuckDB dialect) — never computes in prose. 3) Execution in sandbox with row/byte limits, timeout 30s. 4) Self-check: result sanity (row count, null share, magnitude vs column profile), one repair round on SQL errors with the error message. 5) Answer: number + SQL + result table + source files with sheet/cell ranges + as-of time; chart when time series.</p>
 <p><strong>Ambiguity handling:</strong> If two tables plausibly match ("budget_v3" vs "budget_final_FINAL"), ask a clarifying question with distinguishing facts (owner, updated date, row count) instead of guessing. Metric definitions ("margin") resolved from a governed glossary when available; otherwise state the assumed formula explicitly.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Spreadsheets -&gt; table detect/profile -&gt; Parquet + catalog
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Spreadsheets</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">table detect/profile</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">Parquet + catalog</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="122" text-anchor="middle">Query</text>
+<line class="dg-arrow" x1="184" y1="118" x2="232" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="98" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="122" text-anchor="middle">catalog search top-10</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="122" text-anchor="middle">table select</text>
+<line class="dg-arrow" x1="628" y1="118" x2="676" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="98" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="122" text-anchor="middle">SQL gen</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="206" text-anchor="middle">sandbox execute</text>
+<line class="dg-arrow" x1="258" y1="202" x2="306" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">sanity check --fail</text>
+<line class="dg-arrow" x1="554" y1="202" x2="602" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="206" text-anchor="middle">repair x1</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">answer = number + SQL + sources + as-of time</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">Ambiguous tables</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">clarifying question (owner/date/rows)</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Spreadsheets -&gt; table detect/profile -&gt; Parquet + catalog
                                           |
 Query -&gt; catalog search top-10 -&gt; table select -&gt; SQL gen
       -&gt; sandbox execute -&gt; sanity check --fail--&gt; repair x1
       -&gt; answer = number + SQL + sources + as-of time
-Ambiguous tables -&gt; clarifying question (owner/date/rows)</code></pre>
+Ambiguous tables -&gt; clarifying question (owner/date/rows)</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Corpus</td><td>10k files × 3.2 tables avg × 800 rows</td><td>32k tables, ~25.6M rows</td></tr>
@@ -124,10 +168,24 @@ Ambiguous tables -&gt; clarifying question (owner/date/rows)</code></pre>
 <p><strong>Q: Sheet has a hidden filter / hidden rows.</strong> Ingest records hidden state; default excludes hidden rows only if the sheet's own totals do — and say so.</p>
 <p><strong>Q: User asks for a forecast.</strong> Separate path: SQL extracts series, forecasting model/library computes, LLM narrates assumptions; never extrapolate in prose.</p>
 <p><strong>Q: Result looks wrong to the user.</strong> One-click "show workings": SQL, intermediate tables, source ranges; corrections feed the golden set.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="error-budget-decides-where-to-spend">Error budget decides where to spend</h3>
+<p>The golden-set target is \(85\%\) exact-match correctness, with at least \(95\%\) of errors flagged or clarified rather than silent. Decompose the \(15\%\) error allowance using the stated split: wrong table \(45\%\) of errors is \(6.75\) points, wrong column or filter \(35\%\) is \(5.25\) points, SQL syntax \(10\%\) is \(1.5\) points but mostly auto-repaired, and join fan-out \(10\%\) is another \(1.5\) points. A bigger SQL model mainly attacks syntax and some column choice; even halving syntax errors gains under one point. Halving wrong-table errors through better catalog descriptions, owner signals and clarification gains about \(3.4\) points, moving correctness toward \(88\%\). That is why catalog investment beats model upgrade until wrong-table share falls under roughly \(20\%\) of errors. At that point column semantics and metric definitions dominate, and the next rupee belongs in a governed glossary for terms like margin and headcount.</p>
+<div class="math-display">\[P(\text{correct})\approx 1-(0.0675+0.0525+0.015+0.015)=0.85\]</div>
+<p>Volume sensitivity is forgiving. At \(25{,}000\) queries monthly and $$0.025\(each, inference is\)$625$. If repair rate rises from $30\%$ to $60\%$, added cost is roughly $25{,}000\times 0.30\times $0.017\approx $128$, trivial beside analyst time. The real flip is clarification rate. If ambiguity prompts fire on $25\%$ of questions instead of a tolerable $10\%$, users experience a system that asks rather than answers, and adoption falls even though accuracy rises. Conversely, if clarification drops under $3\%$ while wrong-table errors stay high, the system is guessing. Set the operating band explicitly: clarify $5\%\(–\)15\%$ of queries, prioritise tables by query frequency for governance, and migrate a sheet to the warehouse when it is queried more than, say, $500$ times a month or feeds a board metric.</p>
+<h3 id="pre-mortem-budget-final-final-wins">Pre-mortem: budget_final_FINAL wins</h3>
+<p>Finance asks for Q3 travel spend versus budget. Discovery ranks <code>budget_final_FINAL</code> above the governed budget table because its description mentions travel more often; SQL executes perfectly over the wrong file and returns a precise, wrong variance. Detection begins before users complain: log chosen table, runner-up score margin, owner and last-updated date for every answer; alert when the top-two margin is thin yet no clarification was asked, when a table untouched for ninety days suddenly serves executive queries, or when result magnitude differs from the column profile by more than three standard deviations. Golden questions run nightly against current data, and any exact-match failure pages the analytics engineer. Rollback is not model rollback but catalog rollback: demote the stale file, pin the governed table for that metric, invalidate cached answers citing the wrong source, and notify users who received answers from it in the last seven days. The finance data owner confirms the canonical source before the pin is lifted.</p>
+<h3 id="ninety-day-operating-plan">Ninety-day operating plan</h3>
+<p>Days 1–30, the data platform engineer profiles the \(10{,}000\) files into about \(32{,}000\) tables, records hidden rows and formula-versus-value state, and the analytics lead builds the \(400\)-question golden set; gate: header detection sampled at \(98\%\) accuracy and every answer shows SQL, sources and as-of time. Days 31–60, finance and ops data owners resolve duplicate budget and headcount definitions, while the ML engineer tunes join validation against value overlap; gate: exact-match correctness at least \(85\%\), silent errors under \(5\%\) of errors, clarification inside the \(5\%\)–\(15\%\) band. Days 61–90, the product manager promotes the most queried tables to governed datasets and adds forecasting as a separate path; gate: p95 answer under five seconds, join fan-out checks catching seeded double-counts, and audit logs reproducing any answer's SQL and cell ranges on demand.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/1809.08887">Spider: A Large-Scale Human-Labeled Dataset for Complex and Cross-Domain Semantic Parsing and Text-to-SQL</a></li>
+<li><a href="https://www.duckdb.org/docs/1.2/clients/cli/overview">DuckDB CLI API documentation</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: table profiling/catalog, SQL execution for arithmetic, ambiguity clarification, join validation, provenance. Weak: paste rows into an LLM. Closing: "Profile every sheet into a searchable catalog, copy data to a columnar store, and let the model write SQL that actually executes — showing the query, the result table and the source cells. Arithmetic becomes exact and auditable at about two and a half cents a question, and when two files could be 'the budget', we ask instead of guessing."</p></article><nav class='pager'><a href='0006-codebase-q-a-and-change-assistant-for-a-monorepo.html'>&larr; Codebase Q&amp;A and Change Assistant for a Monorepo</a><a class='next' href='0008-travel-agent-that-books-flights-and-hotels-end-to-end.html'>Travel Agent That Books Flights and Hotels End-to-End &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#error-budget-decides-where-to-spend'>Error budget decides where to spend</a><a class='toc-3' href='#pre-mortem-budget-final-final-wins'>Pre-mortem: budget_final_FINAL wins</a><a class='toc-3' href='#ninety-day-operating-plan'>Ninety-day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

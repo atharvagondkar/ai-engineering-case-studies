@@ -4,6 +4,9 @@
 <title>AI Product Imagery for E-Commerce Catalogues · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="ai-product-imagery-for-e-commerce-catalogues">AI Product Imagery for E-Commerce Catalogues</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>AI Product Imagery for E-Commerce Catalogues</span></nav><div class='page-meta'>AI Engineering Cases · 1,700 words · ~8 min read</div><article><h1 id="ai-product-imagery-for-e-commerce-catalogues">AI Product Imagery for E-Commerce Catalogues</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A marketplace seller platform has <strong>2.4M SKUs</strong>; 38% have poor imagery (cluttered backgrounds, low resolution, single angle) and convert 31% worse than SKUs with studio shots. Studio photography costs $18/SKU and takes weeks. Objective: AI-generated/enhanced imagery (background replacement, lifestyle scenes, angle variants) at &lt;$0.40/SKU, lifting conversion on treated SKUs by ≥8% in A/B test, with <strong>zero tolerance for misrepresenting the product</strong> (colour, shape, included accessories) — returns and regulator complaints are the guardrail. Constraints: brand guidelines per category, model/human likeness rights, sellers must approve imagery for their listings.</p>
@@ -86,12 +89,45 @@
 <h2 id="structure">Structure</h2>
 <p>Tier by risk: (1) background cleanup/replacement — product pixels untouched; (2) lifestyle scene compositing — product segmented and relit; (3) full generative variants — restricted categories excluded. Fidelity verification (product-region comparison) gates every tier; conversion A/B decides rollout, not image-quality scores.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>SKU photo -&gt; QC -&gt; segmentation mask (product pixels kept)
+<figure class="diagram"><svg viewBox="0 0 860 498" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="19" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="44" text-anchor="middle">SKU photo</text>
+<line class="dg-arrow" x1="258" y1="39" x2="306" y2="39" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="19" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="44" text-anchor="middle">QC</text>
+<line class="dg-arrow" x1="554" y1="39" x2="602" y2="39" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="50" rx="10"/>
+<text class="dg-text" x="726" y="35" text-anchor="middle">segmentation mask (product</text>
+<text class="dg-text" x="726" y="52" text-anchor="middle">pixels kept)</text>
+<line class="dg-arrow" x1="430" y1="68" x2="430" y2="102" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="108" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="132" text-anchor="middle">scene generation x4 (product region forbidden)</text>
+<line class="dg-arrow" x1="430" y1="152" x2="430" y2="186" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="192" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="216" text-anchor="middle">fidelity check: colour dE, shape IoU, label OCR</text>
+<line class="dg-arrow" x1="430" y1="236" x2="430" y2="270" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="276" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="300" text-anchor="middle">rank/select</text>
+<line class="dg-arrow" x1="258" y1="296" x2="306" y2="296" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="276" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="300" text-anchor="middle">seller approval</text>
+<line class="dg-arrow" x1="554" y1="296" x2="602" y2="296" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="276" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="300" text-anchor="middle">publish</text>
+<line class="dg-arrow" x1="430" y1="320" x2="430" y2="354" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="360" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="384" text-anchor="middle">A/B by SKU cluster, returns guardrail</text>
+<line class="dg-arrow" x1="430" y1="404" x2="430" y2="438" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="444" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="468" text-anchor="middle">Tier 3 angle synthesis: rigid goods only</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>SKU photo -&gt; QC -&gt; segmentation mask (product pixels kept)
       -&gt; scene generation x4 (product region forbidden)
       -&gt; fidelity check: colour dE, shape IoU, label OCR
       -&gt; rank/select -&gt; seller approval -&gt; publish
       -&gt; A/B by SKU cluster, returns guardrail
-Tier 3 angle synthesis: rigid goods only</code></pre>
+Tier 3 angle synthesis: rigid goods only</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="pipeline-exhibit">Pipeline exhibit</h3>
 <div class='table-wrap'><table><thead><tr><th>Stage</th><th>Design</th><th>Key parameter</th></tr></thead><tbody>
@@ -113,7 +149,7 @@ Value      treated SKUs assumed $42M/yr GMV at 12% take rate = $5.0M revenue
 A/B sizing baseline conversion 2.1%, detect +8% relative (2.27%)
            ~120k sessions/arm at 80% power (before SKU-cluster inflation) -&gt; ~1-2 weeks at category traffic</code></pre>
 <p>Fidelity is the licence to operate: generative models happily "improve" a product — extra buttons, wrong shade, invented logo text. The pipeline therefore never lets the generator redraw product pixels in tiers 1–2; it composites the segmented original into a generated scene with matched lighting/shadow. Tier 3 (angle variants via generative view synthesis) is allowed only where shape fidelity is verifiable (rigid goods) and excluded for apparel/cosmetics/jewellery. Label text is OCR-checked because garbled brand text is the fastest trust-killer in thumbnails.</p>
-<p>Guardrail metrics in the A/B: return rate (must not rise &gt;0.3 points), "item not as pictured" complaints, seller opt-out rate. A conversion win with a returns increase is a net loss once reverse logistics (~$7/return) is counted: +8% conversion on 912k SKUs at assumed volumes is ~+19k orders/month; a 0.5-point return-rate rise on those orders costs ~95 returns × $7 ≈ $665/month — small, but complaint-driven delisting risk is not.</p>
+<p>Guardrail metrics in the A/B: return rate (must not rise &gt;0.3 points), "item not as pictured" complaints, seller opt-out rate. A conversion win with a returns increase is a net loss once reverse logistics (~\(7/return) is counted: +8% conversion on 912k SKUs at assumed volumes is ~+19k orders/month; a 0.5-point return-rate rise on those orders costs ~95 returns ×\)7 ≈ $665/month — small, but complaint-driven delisting risk is not.</p>
 <p><strong>Recommendation:</strong> tier 1–2 for all categories, tier 3 for rigid goods only; seller approval default-on; A/B by category with returns guardrail; expand only categories clearing +5% conversion with flat returns.</p>
 <h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
@@ -121,7 +157,7 @@ A/B sizing baseline conversion 2.1%, detect +8% relative (2.27%)
 <li><strong>Full generative product shots from text/spec</strong> (no source photo). Wins for concept/pre-launch listings with no physical sample. Loses on fidelity: without source pixels there is nothing to verify against, and misrepresentation risk is uninsurable for existing SKUs.</li>
 </ul>
 <h2 id="scaling">Scaling</h2>
-<p>At 10x SKUs (24M) generation cost dominates: candidate count drops 4→2 with a better ranker, distillation to a smaller in-house model cuts $0.05→$0.015/image, and caching scene templates per category reuses backgrounds. Review capacity scales by exception only — fidelity-check failure rate, not volume, sets headcount. Seasonal refresh (holiday scenes) becomes a re-render job over the same masks: segmentation is computed once, scenes are cheap to redo.</p>
+<p>At 10x SKUs (24M) generation cost dominates: candidate count drops 4→2 with a better ranker, distillation to a smaller in-house model cuts \(0.05→\)0.015/image, and caching scene templates per category reuses backgrounds. Review capacity scales by exception only — fidelity-check failure rate, not volume, sets headcount. Seasonal refresh (holiday scenes) becomes a re-render job over the same masks: segmentation is computed once, scenes are cheap to redo.</p>
 <h2 id="deployment-aws-google-cloud-azure">Deployment — AWS / Google Cloud / Azure</h2>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>AWS</th><th>Google Cloud</th><th>Azure</th></tr></thead><tbody>
 <tr><td>Generation</td><td>Bedrock image models / SageMaker</td><td>Vertex AI Imagen-class</td><td>Azure OpenAI image models</td></tr>
@@ -147,6 +183,19 @@ A/B sizing baseline conversion 2.1%, detect +8% relative (2.27%)
 <p><strong>Brand-owner complaint about logo rendering?</strong> OCR fidelity check should have caught it; add brand-specific checks, purge affected SKUs, show audit trail of mask/fidelity scores.</p>
 <p><strong>Why 4 candidates, not 1?</strong> Ranker selection among 4 lifts aesthetic pass rate from ~62% to ~89% in pilot assumption; cost delta $0.15/SKU is repaid by conversion.</p>
 <p><strong>Regulator asks which images are AI-generated?</strong> Provenance metadata per asset (tier, model version, fidelity scores, approval) exportable per SKU; disclosure badge where required.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="sensitivity-conversion-lift-has-to-clear-a-returns-adjusted-bar">Sensitivity: conversion lift has to clear a returns-adjusted bar</h3>
+<p>The headline maths — \(912\)k SKUs at $$0.28$ versus $$18\(studio,\)+$400\(k/year revenue at\)+8\%$ conversion — is robust on cost and fragile on effect size. Cost per SKU is $0.03 + 0.05n + 0.05$ dollars for $n\(candidates, so even\)8\(candidates only reaches\)$0.48$, above the $$0.40$ target but nowhere near studio pricing; generation price would need to rise roughly $30\times$ before photography wins for the back catalogue. The flip lives in conversion: payback on the $$255$k catalogue spend is under 8 months at $+8\%$, about $20\(months at\)+3\%$, and beyond a typical $24$-month horizon below roughly $+2.5\%$ — at which point seller-side guided photography for new listings, which costs the platform almost nothing, becomes the better investment. Experiment sizing scales with the inverse square of the effect: detecting $+5\%\(relative instead of\)+8\%\(needs\)120\text{k} \times (8/5)^2 \approx 307$k sessions per arm before SKU-cluster inflation, so a category that cannot supply that traffic in 2–3 weeks cannot prove a $+5\%$ win and should not be expanded on a noisy $+9\%$ point estimate. Returns are the asymmetric risk. The case notes $\sim 19$k extra orders/month and a $0.5$-point return-rate rise costing only $\sim $665$/month in reverse logistics, which looks trivial — but that arithmetic assumes returns rise uniformly. If misrepresentation concentrates in apparel, where return rates are already high and complaint-driven delisting is plausible, a $0.8$-point rise with "not as pictured" complaints is a trust event, not a $$1$k/month line item. Fidelity thresholds are the control: loosening colour tolerance from $\Delta E &lt; 3$ to $\Delta E &lt; 6$ might raise pass rates and conversion slightly while doubling shade-dispute exposure in cosmetics, which is precisely the trade the tiering exists to refuse. Seller approval is a sensitivity too: if opt-in is $40\%$ rather than near-universal, treated GMV and the $$400$k upside scale down proportionally while fixed pipeline costs do not.</p>
+<div class="math-display">\[\text{payback months} \approx \frac{255000}{400000 \times (\text{lift}/8\%) / 12}, \qquad \text{lift} &lt; 2.5\% \Rightarrow \text{payback} &gt; 24\ \text{months}\]</div>
+<h3 id="pre-mortem-the-shade-that-was-not-the-shade">Pre-mortem: the shade that was not the shade</h3>
+<p>A cosmetics SKU's generated lifestyle scene relights the product; segmentation mask is correct, but colour grading shifts the foundation shade half a tone warmer, \(\Delta E\) check passes because it compares against the already-graded composite in one code path, and returns spike with complaints naming the exact discrepancy. Detection: return rate and "not as pictured" complaint rate by category×tier, alerting at \(+0.3\) points versus control; fidelity-score distribution drift after any model or grading change; seller dispute rate per \(1,000\) published images; and OCR label-check failure rate, which often moves first when a generator version changes. Rollback is per SKU and per category: one-click revert to original imagery, freeze tier-2 publishing for cosmetics, purge assets generated by the suspect model version using provenance metadata, and re-enable only after a colour-fidelity audit on a held-out shade chart set passes \(\Delta E &lt; 3\) end-to-end, measured on the published asset, not an intermediate.</p>
+<h3 id="30-60-90-operating-plan">30-60-90 operating plan</h3>
+<p>Days 0–30 (Catalogue ML lead + Category managers): tier-1 background cleanup on a category with rigid goods; gates are mask IoU \(\ge 0.97\) on audit, fidelity pass \(\ge 89\%\) with 4 candidates, and seller approval flow live with one-click revert. Days 31–60 (Experimentation lead + Trust &amp; Safety): A/B by SKU cluster in two categories, one sensitive (apparel or cosmetics, tier 1–2 only) and one rigid; gates are conversion lift \(\ge +5\%\) with return-rate movement within \(+0.3\) points and complaint rate flat. Days 61–90 (Marketplace Ops + Legal): expand only categories clearing both gates, provenance export tested against a mock regulator request; gates are cost/SKU $\le $0.35$ at production volume, opt-out rate $&lt;5\%$, and tier-3 angle synthesis still excluded from apparel, cosmetics and jewellery regardless of conversion pressure.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2304.02643">Segment Anything</a></li>
+<li><a href="https://arxiv.org/abs/2112.10752">High-resolution image synthesis with latent diffusion models</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Risk-tiered generation; product pixels preserved — 25 pts</li>
@@ -156,9 +205,9 @@ A/B sizing baseline conversion 2.1%, detect +8% relative (2.27%)
 <li>Category-specific traps — 15 pts</li>
 </ul>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
-<p>"Thirty-eight percent of 2.4M SKUs have imagery that converts 31% worse, and studio shots at $18 each are $16M to fix. We segment the product, generate scenes around the untouched product pixels, and verify fidelity — colour, shape, label text — before anything publishes. That is about $0.28 per SKU. Rollout is an A/B by category gated not just on conversion, up 8% to win, but on returns and not-as-pictured complaints staying flat. Generative angle variants stay restricted to rigid goods; apparel and cosmetics get cleanup and compositing only. Sellers approve, provenance is recorded per asset."</p></article><nav class='pager'><a href='0035-real-time-speech-translation-for-live-events.html'>&larr; Real-Time Speech Translation for Live Events</a><a class='next' href='0037-llm-deployment-canary-shadow-and-rollback-for-prompts-models.html'>LLM Deployment: Canary, Shadow and Rollback for Prompts+Models &rarr;</a></nav>
+<p>"Thirty-eight percent of 2.4M SKUs have imagery that converts 31% worse, and studio shots at \(18 each are\)16M to fix. We segment the product, generate scenes around the untouched product pixels, and verify fidelity — colour, shape, label text — before anything publishes. That is about $0.28 per SKU. Rollout is an A/B by category gated not just on conversion, up 8% to win, but on returns and not-as-pictured complaints staying flat. Generative angle variants stay restricted to rigid goods; apparel and cosmetics get cleanup and compositing only. Sellers approve, provenance is recorded per asset."</p></article><nav class='pager'><a href='0035-real-time-speech-translation-for-live-events.html'>&larr; Real-Time Speech Translation for Live Events</a><a class='next' href='0037-llm-deployment-canary-shadow-and-rollback-for-prompts-models.html'>LLM Deployment: Canary, Shadow and Rollback for Prompts+Models &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#pipeline-exhibit'>Pipeline exhibit</a><a class='toc-3' href='#economics-and-experiment-maths'>Economics and experiment maths</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#pipeline-exhibit'>Pipeline exhibit</a><a class='toc-3' href='#economics-and-experiment-maths'>Economics and experiment maths</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#sensitivity-conversion-lift-has-to-clear-a-returns-adjusted-bar'>Sensitivity: conversion lift has to clear a returns-adjusted bar</a><a class='toc-3' href='#pre-mortem-the-shade-that-was-not-the-shade'>Pre-mortem: the shade that was not the shade</a><a class='toc-3' href='#30-60-90-operating-plan'>30-60-90 operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

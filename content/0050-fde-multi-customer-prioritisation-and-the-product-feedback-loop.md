@@ -114,6 +114,29 @@ Cloud choice is incidental; portfolio data quality and disciplined field logs dr
 **Two customers need you same week for launches?** Surge rules + pod backup; launch dates negotiated at planning stage to avoid collisions.
 **How prove FDE loop value internally?** Renewal rate, platform items sourced from field, reuse realised, time-to-value per deployment — reported quarterly.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Scoring six customers without fooling yourself
+
+The portfolio is $6$ customers from $\$300$k to $\$1.8$M ARR, two renewals this quarter totalling $\$2.1$M, and $3$ platform slots. The score — ARR at risk times churn-probability delta, plus reuse value and contractual weight, divided by engineer-weeks — is only as honest as its inputs. Customer A's approval chains: $\$1.8$M $\times 20\% = \$360$k expected value before reuse across $8$–$12$ customers. Customer B's audit-log export: $\$1.2$M $\times 10\% = \$120$k plus reuse across all regulated customers. Customer F's ERP sync: $\$300$k $\times 15\% = \$45$k plus adapter-pattern reuse. Sensitivity: if A's churn delta is really $5\%$, not $20\%$, its expected value falls to $\$90$k and B's audit export, with broader reuse, should rank first; the ranking is a churn-estimate contest disguised as arithmetic. If F's adapter pattern would actually be reused by $10$ manufacturers rather than a handful, F could displace the third slot's rivals comfortably. Effort sensitivity matters equally: quote generation for C is large value but $4$–$6$ weeks plus security review, so its score per engineer-week is poor this quarter even though its absolute value is high — sequencing it into discovery now and build next quarter is the score working as intended. A useful robustness check is to recompute rankings with every churn delta halved and doubled:
+
+$$\text{rank stability} = \text{items in top 3 under both scenarios},$$
+
+and to defend only the stable items fiercely in planning; unstable items get discovery to sharpen the estimate. Time allocation has its own sensitivity: baseline $40$ hours split A $9$, B $7$, C $5$, D $8$, E $2$, F $5$, synthesis $4$. If D's red health needs $14$ hours, the extra $6$ must come from somewhere named — E and F pauses agreed explicitly — or synthesis dies quietly and the feedback loop with it.
+
+### Drill: the quiet account churns while you surge the loud ones
+
+Pre-mortem: renewal surge for A and B consumes the quarter; F, amber health and undemanding, silently stops using the ERP sync workaround, and its sponsor concludes the product does not fit manufacturing. Detection is portfolio instrumentation, not intuition: weekly health review covering usage trend, support tickets, and sponsor engagement for all $6$ accounts, flagging any account with usage down $20\%$ over four weeks or no sponsor contact in $30$ days; field-log completeness checked every Friday, where a missing log for any customer is itself a signal; and a guardrail alert if any customer exceeds $40\%$ of FDE time for three consecutive weeks or synthesis falls below $4$ hours twice in a month. Rollback, in portfolio terms, means rebalancing before the renewal meeting: restore F's allocation, agree explicit pauses elsewhere, escalate F's health to the account team with a success plan, and tell A and B honestly what surge capacity remains. The drill is a monthly portfolio review where the FDE must present the quietest account first — a small ritual that counteracts loudest-voice gravity.
+
+### 30-60-90: one quarter of the loop, run properly
+
+**Days 0–30 (owner: FDE).** Score all asks, submit $3$ platform items with evidence packs — quotes, workaround cost, ARR at risk, reuse list, eval criteria — and start C's quote discovery and D's adoption work immediately because neither waits on engineering. Gates: every customer hears their sequencing and dates; no date promised before product commits. **Days 31–60 (owner: product manager receiving the loop).** Monthly synthesis ranks themes by ARR-weighted frequency; renewal surge for A and B funded by agreed E/F pauses. Gates: at least $2$ of $3$ submitted items accepted or explicitly rejected with reasons the FDE can relay; field logs complete for all $6$ customers. **Days 61–90 (owner: FDE with account leads).** Close the loop: customers told what shipped from their input, product told adoption of shipped items across accounts, renewals for A and B decided on evidence assembled all quarter. Gates: loop-health metrics reported — acceptance rate of FDE-submitted items, signal-to-decision time, reuse realised versus predicted. Next quarter's scoring starts from measured churn deltas, not fresh guesses.
+
+### Sources
+
+- [Training Language Models to Follow Instructions with Human Feedback](https://arxiv.org/abs/2203.02155)
+- [Google SRE Book](https://sre.google/sre-book/table-of-contents/)
+
 ## Rubric
 
 - Portfolio scoring: ARR at risk, reuse, effort — 25 pts

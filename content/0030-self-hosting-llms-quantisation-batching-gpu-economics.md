@@ -113,6 +113,29 @@ Serving stack (vLLM/SGLang-class: continuous batching, prefix caching, FP8) matt
 **Why not tensor-parallel across 2 GPUs for speed?** Single-GPU FP8 already meets latency; TP adds interconnect overhead and halves fleet efficiency for this model size. Revisit at 70B+.
 **Carbon/compliance ask?** Reserved in-region GPUs plus valley-filling raise utilisation, the main lever; report tok/kWh alongside $/token.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### The three numbers that can flip self-hosting back to API
+
+Self-hosting totals about $\$577$ daily against $\$990$ for the API, and the break-even volume is $577 / 1.10 \times 10^6 \approx 525$M tokens daily. Volume is therefore the first flip: a $45\%$ drop from $900$M to under $525$M tokens daily — losing one large document-processing client could do it — makes the API cheaper while the reserved GPUs keep billing. API price is the second: the API wins outright if its blended price falls below $577/900 \approx \$0.64$ per million tokens, a $42\%$ cut from $\$1.10$, well within historical hosted-price declines; the follow-up's $50\%$ cut to $\$495$ daily confirms the flip. Engineer time is the third and most argued-over: at $0.5$ FTE the people cost is $\$247$ daily, and solving for the staffing level where self-hosting breaks even,
+
+$$\text{FTE}^{*} = \frac{990 - 260 - 70}{494} \approx 1.34\ \text{FTE}$$
+
+so if the platform actually consumes more than about $1.3$ engineers including on-call, the saving was a salary in disguise. Throughput assumptions cut the same way: the fleet maths assumes $4{,}200$ tok/s per H100 at the latency target, giving $22{,}900/4{,}200 = 5.5$, hence $6$ GPUs plus redundancy. If benchmarked throughput at p95 latency is really $3{,}000$ tok/s — plausible, since latency-constrained throughput is often $40$–$60\%$ of peak-batch numbers — peak needs $8$ GPUs plus one spare, reserved cost rises by about $\$74$ daily, and total cost approaches $\$650$, still winning but with break-even volume up near $590$M tokens. Utilisation is the operational lever connecting all three: mean load on $7$ GPUs is $35\%$, valley-filling with batch work lifts effective utilisation to about $55\%$, and every point of utilisation is worth roughly $7 \times 4{,}200 \times 86{,}400 \times 0.01 \approx 25$M tokens daily of saleable capacity. Quantisation, by contrast, is a quality gate rather than a cost lever: FP8 at F1 $0.928$ versus fp16 $0.930$ passes, INT4 at $0.901$ fails the $0.5$-point guardrail by a wide margin, and no rental saving justifies re-opening that decision without per-document-type evals.
+
+### Failure drill: a GPU node dies at interactive peak
+
+At peak demand of $22{,}900$ tok/s, losing one of seven GPUs leaves six delivering about $25{,}200$ tok/s of capacity — still above peak, which is what the redundant node is for. Losing two, or one during a batch backlog that was not shed, pushes interactive p95 past $2.5$s. Detection is layered: per-GPU health and KV-cache occupancy from the serving stack, queue depth for the interactive slice with an alert when predicted wait exceeds $800$ms, and extraction F1 sampling per document type so a silent precision regression on one type — say the $6\%$ of volume that might need fp16 — is caught as a quality signal, not a customer complaint. The response order is fixed in advance: shed batch work first (it has a one-hour deadline), overflow interactive traffic to the API second, and only then admit queues with honest wait estimates. Rollback for a bad model or quantisation change is redeploying the previous versioned weights across the fleet, with the API carrying traffic during the swap; the drill is rehearsed by killing a node in staging and timing how long p95 stays breached, with a target of zero user-visible errors and under five minutes above the latency objective.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the ML platform engineer benchmarks FP8 throughput at the p95 latency target on production-like sequence lengths while the extraction product lead builds the per-document-type F1 eval; the gate is measured throughput at least $3{,}800$ tok/s per GPU and FP8 F1 within $0.5$ points of $0.93$ on every major document type, not just on average. Days 31–60, the platform engineer stands up the seven-GPU fleet with continuous batching, prefix caching and the batch valley-filling queue, finance validates the $\$577$-daily TCO including engineer time, and traffic shifts in stages with the API as overflow until utilisation reaches at least $50\%$ effective. Days 61–90, the engineering manager reviews on-call load against the $1.34$-FTE flip point, the team renegotiates or confirms GPU reservations on a one-year term, and the closing gate is a quarterly re-evaluation pack comparing actual cost per successful extraction against current API pricing, with pre-agreed triggers — volume under $525$M tokens daily or API under $\$0.64$ per million — for flipping back.
+
+### Sources
+
+- Lin et al., “AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration” — https://arxiv.org/abs/2306.00978
+- Frantar et al., “GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers” — https://arxiv.org/abs/2210.17323
+
 ## Rubric
 
 - Memory sizing incl. KV cache and concurrency — 20 pts

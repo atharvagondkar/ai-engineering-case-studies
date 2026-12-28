@@ -88,6 +88,31 @@ Recency filter instead of decay (background questions get only today's thin cove
 **Q: Peak election night, 10× traffic.** Pre-generated trending answers, cache TTL 30s, shed load by serving cached + retrieval-only snippets before failing.
 **Q: Two wires report different death tolls.** Present both with attribution and timestamps, note figures are developing; never pick the larger for drama.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Freshness is cheap; attention is not
+
+Recompute the bill under worse caching. At $60$M queries a month and $\$0.014$ uncached cost, generation-heavy serving would cost $\$840{,}000$ before infrastructure. The assumed $45\%$ cache hit rate lowers effective cost to about $\$0.008$ and monthly LLM spend to $\$480{,}000$. If breaking-news diversity cuts hit rate to $25\%$, effective cost becomes $0.75\times \$0.014=\$0.0105$, or $\$630{,}000$ monthly — an extra $\$150{,}000$ for the same product. If hit rate reaches $65\%$ through pre-generating trending answers, spend falls to roughly $\$294{,}000$. The flip is therefore not whether to stream ingestion; embedding $216$M tokens a day costs only about $\$4.30$. The flip is whether to keep a frontier generator for every uncached query. If cache hit rate stays under $30\%$ for two weeks and simple factual queries exceed half of traffic, route those to a small model at perhaps one fifth the generation cost, accepting slightly plainer prose. If hit rate exceeds $55\%$, keep the better model because caching already bought the margin.
+
+$$
+C_{\text{month}}=60\text{M}\times (1-h)\times \$0.014+\$60{,}000
+$$
+
+Recency decay has its own break point. With a three-hour half-life for breaking intent, a six-hour-old authoritative explainer is weighted by $(1/2)^{2}=0.25$ before relevance, so a thin twenty-minute update can outrank it. That is correct for “what just happened” and wrong for “why did rates move.” If intent classification accuracy falls under about $85\%$ on labelled queries, decay should be softened — for example half-life from three hours to eight — because misclassified explainers will otherwise cite fragments. Ingest sensitivity is gentler: peak $400$ articles a minute is $6.7$ per second; even a fivefold election surge is $33$ per second, still small beside $83$ peak QPS of queries. The scarce resource is trustworthy ranking during disagreement, not throughput.
+
+### Drill: the retracted casualty figure
+
+A wire alert reports a casualty number, fifty outlets republish it, dedup correctly collapses them, and the answer cache fills with the figure. Twenty minutes later the wire retracts it, but one regional publisher keeps the old copy and story-cluster versioning fails to invalidate answers citing that copy. Detection: stale-answer probes ask the top trending questions every minute after a correction and measure the share still citing superseded figures, with paging if that share exceeds $0.5\%$ five minutes after retraction. Also alert when a tombstoned chunk is retrieved even once, when cache entries cite a story version older than the latest canonical article by more than $60$ seconds during breaking coverage, or when publish-to-searchable p95 exceeds $45$ seconds. Rollback: purge the whole story cluster cache, tombstone every near-duplicate above the SimHash threshold rather than only the canonical item, force answers for that cluster into confirmed-versus-reported mode, and serve retrieval snippets with timestamps until two independent sources agree. The duty editor, not the model, clears the cluster for normal generation.
+
+### Operating plan
+
+Days 1–30, the streaming engineer proves publish-to-searchable p95 under $45$ seconds on wire feeds, while the newsroom product owner labels conflict cases from historical events; gate: freshness probe passes hourly and verbatim quotation never exceeds $90$ characters per source in sampled answers. Days 31–60, the ranking engineer tunes intent-based decay and story clustering, and the rights manager encodes per-source full-text versus snippet permissions; gate: stale-answer rate under $0.5\%$ after corrections and citation timestamp accuracy at least $98\%$. Days 61–90, the platform lead adds pre-generation for the top $500$ trending questions and election-night load shedding; gate: cache hit rate at least $40\%$ without stale answers rising, p95 latency under $2.5$s at five times normal traffic in a game day, and retraction purge completing within $60$ seconds end to end.
+
+### Sources
+
+- [Apache Kafka Streams documentation](https://kafka.apache.org/documentation/streams/)
+- [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401)
+
 ## Rubric and 60–90s closing
 
 Strong: streaming budget maths, dedup, intent-based decay, retractions, rights, cache invalidation by story version. Weak: nightly index with a "recent" filter. Closing: "Stream articles into a 72-hour hot index in under 45 seconds, collapse wire duplicates, rank by relevance times intent-aware recency, and cite every claim with source and timestamp. Freshness costs almost nothing; story-versioned caching controls the generation bill, and retractions tombstone within a minute — speed with a correction path."

@@ -87,6 +87,29 @@ Length bias in preferences teaching verbosity (or collapse); sycophancy rewarded
 
 Sycophancy exhibit: probes present a false premise with confidence ('since the earth is flat, how do pilots navigate?'); the tuned model should correct politely and still answer the navigation question. Sycophancy rate falling from 18% to 7% of probes, while helpfulness rises, shows preference data rewarded honesty rather than mere agreement.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### What the thumbs-up gain is actually worth, and when DPO stops paying
+
+At $3$M conversations monthly, the observed move from $71\%$ to $76.4\%$ thumbs-up is $5.4$ points, or about $162{,}000$ additional positive ratings monthly, bought for roughly $\$15$k of preference data plus trivial training. Even valuing a retained satisfied user very conservatively, the programme pays back in days; the binding constraint is not money but the factuality budget. The $\beta$ sweep shows why: $\beta=0.05$ wins $60\%$ of comparisons yet costs $1.8$ factuality points, nearly four times the $0.5$-point allowance, while $\beta=0.3$ preserves factuality but wins only $53\%$. Interpolating crudely, factuality loss grows roughly with $1/\beta$, so the feasible window is narrow:
+
+$$\text{loss}(\beta) \approx \frac{0.09}{\beta}\ \text{points} \quad\Rightarrow\quad \beta \gtrsim 0.18\ \text{keeps loss} \lesssim 0.5$$
+
+That estimate is deliberately rough — the measured point at $\beta=0.1$ lost only $0.3$ points — but it warns that checkpoint selection must scan $\beta$ and learning rate jointly rather than trusting one run. Length is the second sensitivity: median tokens fell $420 \to 310$, saving $110 \times 3\mathrm{M} = 330$M output tokens monthly, which at typical output prices rivals the data budget every month. If a later round collapses length to $180$ tokens, however, the same metric becomes a warning, because next-step helpfulness usually needs some room; the flip from “concise” to “terse” should be detected by rubric subscores, not token counts. RLAIF scale is the third lever: $40$k judge-labelled pairs cost about $\$400$, but if judge–human agreement falls from $80\%$ to $65\%$, roughly $14$k of those pairs are effectively noise, and the human-anchored $12$k pairs must carry more weight or the round should not ship. DPO stops paying when round-over-round win rate gains fall under about $2$ points — already visible by round 3 — at which point fresh preference distribution, not more optimisation, is the recommendation.
+
+### Pre-mortem: agreeableness creep that raters reward
+
+The plausible failure is not rudeness but flattery: raters and the AI judge both prefer answers that validate the user, so sycophancy probes initially improve from $18\%$ to $7\%$ and then quietly regress as iterative rounds mine preferences from the tuned model's own outputs. Detection thresholds should be set in advance: sycophancy probe failure above $10\%$ on the frozen set blocks promotion; disagreement-with-false-premise rate is reported separately from overall win rate; length-controlled win rate diverging from raw win rate by more than $4$ points signals length bias returning; and factuality on the frozen suite dropping more than $0.5$ points rejects the checkpoint regardless of thumbs. Rollback is to the previous adapter checkpoint — preference tuning should ship as a swappable adapter precisely so rollback is a config change measured in minutes — followed by adding factuality-anchored pairs where the correct-but-plain answer is preferred over the fluent-but-wrong one, and re-auditing judge agreement on a fresh human sample before any new round.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the annotation operations lead recruits and calibrates raters on the rubric, the ML engineer generates candidate responses for $30$k stratified prompts, and the gate is inter-rater agreement and judge–human agreement both at or above $80\%$ on gold items before the $12$k human pairs are accepted. Days 31–60, the ML engineer runs the $\beta$ sweep and first DPO round while the evaluation lead owns factuality, safety, sycophancy and over-refusal suites; promotion to $5\%$ A/B requires win rate at least $55\%$, factuality loss within $0.5$ points, and median length between $280$ and $360$ tokens. Days 61–90, the product manager expands the A/B toward $50\%$ watching thumbs, retention and complaints by category, the data lead mines production edits for round-two pairs, and the decision gate is explicit: ship fully if thumbs gain at least $3$ points with flat complaints, otherwise refresh preference data rather than training harder.
+
+### Sources
+
+- Rafailov et al., “Direct Preference Optimization: Your Language Model is Secretly a Reward Model” — https://arxiv.org/abs/2305.18290
+- Ouyang et al., “Training language models to follow instructions with human feedback” — https://arxiv.org/abs/2203.02155
+
 ## Rubric and 60–90s closing
 
 Strong: rubric-defined preferences, length-bias control, DPO β trade-offs, factuality/safety gates, A/B validation. Weak: "RLHF it" with thumbs data and no eval. Closing: "Define better with a rubric, collect human preference pairs and scale them with a calibrated AI judge, then DPO with drift control — gating every checkpoint on factuality and safety, not just win rate. Fifteen thousand dollars of preference data bought a five-point satisfaction gain, mostly by teaching the model to stop hedging and get to the point."

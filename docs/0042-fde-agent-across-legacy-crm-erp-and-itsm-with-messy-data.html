@@ -4,6 +4,9 @@
 <title>FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="fde-agent-across-legacy-crm-erp-and-itsm-with-messy-data">FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; Forward Deployed Engineering &rsaquo; <span>FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data</span></nav><div class='page-meta'>Forward Deployed Engineering · 1,971 words · ~10 min read</div><article><h1 id="fde-agent-across-legacy-crm-erp-and-itsm-with-messy-data">FDE: Agent Across Legacy CRM, ERP and ITSM With Messy Data</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A manufacturer wants an internal agent answering questions like "What's the status of Acme's order, and are there open incidents affecting it?" Data lives in a 12-year-old CRM (on-prem, SOAP APIs), an ERP (batch exports, no real-time API), and ITSM (modern REST). Customer names differ across systems ("Acme Corp" / "ACME CORPORATION LTD" / "Acme-Corp (old)"); 14% of ERP orders lack CRM account IDs. Objective: agent answering cross-system questions with citations, ≥90% answer correctness on a judged set, no write actions in v1, deployable in 8 weeks. Users: 600 account/sales-ops staff.</p>
@@ -86,13 +89,45 @@
 <h2 id="structure">Structure</h2>
 <p>Entity resolution before agent cleverness; tool layer with typed, permission-checked queries per system; retrieval for documents, structured queries for records; answer composition with per-claim citations and data-freshness labels. The agent is the easy part; trustworthy joins are the product.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>CRM (SOAP) --+
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">CRM (SOAP)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">ERP (CSV)</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">entity resolution (tax ID/fuzzy/steward)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">ITSM (REST)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">resolved account IDs + ERP replica (as-of stamp)</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="374" text-anchor="middle">Agent</text>
+<line class="dg-arrow" x1="258" y1="370" x2="306" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">typed tools (user permissions)</text>
+<line class="dg-arrow" x1="554" y1="370" x2="602" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="374" text-anchor="middle">cited answer</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">Systems disagree</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">surface conflict, never pick silently</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>CRM (SOAP) --+
 ERP (CSV) ---+-&gt; entity resolution (tax ID/fuzzy/steward)
 ITSM (REST) -+        |
                       v
              resolved account IDs + ERP replica (as-of stamp)
 Agent -&gt; typed tools (user permissions) -&gt; cited answer
-Systems disagree -&gt; surface conflict, never pick silently</code></pre>
+Systems disagree -&gt; surface conflict, never pick silently</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="data-reality-exhibit-hypothetical-profiling-week-1">Data reality exhibit (hypothetical profiling, week 1)</h3>
 <div class='table-wrap'><table><thead><tr><th>System</th><th>Records</th><th>Access</th><th>Key problems</th></tr></thead><tbody>
@@ -149,6 +184,20 @@ recall can grow over time, precision cannot be traded for it</code></pre>
 <p><strong>User asks agent to update CRM?</strong> Out of scope v1; agent drafts the update for human entry, logs demand as phase-2 evidence.</p>
 <p><strong>Correctness 84% at pilot gate?</strong> Error-slice by cause (resolution vs tool vs reasoning); usually resolution dominates — invest there, delay expansion, keep pilot cohort.</p>
 <p><strong>Security review demands data-flow diagram?</strong> Produced from architecture: user identity → tool layer → systems; model sees only tool results for that user, logged per query.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="precision-is-the-budget-recall-is-negotiable">Precision is the budget; recall is negotiable</h3>
+<p>Treat the resolution numbers as a trust budget. Deterministic matching covers \(71\%\) of ERP volume, fuzzy matching at similarity \(\geq 0.92\) adds \(19\) points, and the remaining \(10\%\) waits for stewards. Suppose lowering the fuzzy threshold to \(0.88\) lifts coverage from \(90\%\) to \(94\%\). That looks like progress until precision is priced. If precision falls from \(99\%\) to \(97\%\), then among, say, \(20{,}000\) agent answers a month that depend on a fuzzy join, expected wrong-account answers rise from roughly</p>
+<div class="math-display">\[20{,}000 \times (1-0.99)=200 \quad\text{to}\quad 20{,}000 \times (1-0.97)=600,\]</div>
+<p>and those errors are not random typos; they attach another customer's orders and incidents to Acme. The recommendation flips well before that: I would trade coverage back down if audited fuzzy-match precision drops below \(98.5\%\) on a \(500\)-pair steward-labelled sample, because the pilot gate is \(\geq 90\%\) answer correctness and wrong joins poison otherwise perfect tool calls. Conversely, if deterministic coverage turns out to be only \(55\%\) rather than \(71\%\) — tax IDs missing more often than profiling suggested — fuzzy plus steward work must cover \(35\) points to reach \(90\%\), and the top-\(500\) accounts carrying \(68\%\) of order value become even more important: resolve those manually, launch narrower, and let long-tail recall grow. Freshness has its own flip point. A \(4\)-hourly ERP batch is tolerable for order status if answers are timestamped; if the business actually needs sub-hour status for, say, same-day shipping decisions, the replica architecture is wrong and no prompt fixes it — that requirement would justify the real-time ERP integration the plan deliberately avoids. Likewise, CRM's \(5\) requests/second SOAP limit caps live lookups at \(18{,}000\) per hour; \(600\) users asking \(10\) questions in a peak hour is fine, but \(10{,}000\) users at that rate is \(100{,}000\) calls and forces a CRM replica too. The sensitivity that matters most is therefore not model quality but join precision and the freshness tolerance sales-ops truly has.</p>
+<h3 id="drill-a-steward-approves-a-bad-merge-before-quarter-end">Drill: a steward approves a bad merge before quarter-end</h3>
+<p>Pre-mortem: under quarter-end pressure, a steward bulk-approves fuzzy matches for a region; two similarly named distributors merge, and account managers start quoting each other's order status. Detection: nightly reconciliation comparing resolved-ID order totals against ERP control totals, alerting on shifts above \(1\%\) for any top-\(500\) account; a canary set of \(200\) known-answer cross-system questions run after every resolution-pipeline change, failing the release if correctness drops below \(95\%\) on that set; and user feedback tagged "wrong account," where even \(3\) confirmed reports in a day page the data steward lead. Rollback steps are ordered: freeze new match approvals, revert the resolution mapping to the previous versioned snapshot (mappings must be versioned, never edited in place), invalidate cached answers for affected account IDs, and notify the \(40\) pilot users which accounts were touched and for how long. The agent keeps running on deterministic matches only until precision is re-audited. Post-incident, bulk approval above a value threshold requires a second steward, because the failure was process-shaped, not model-shaped.</p>
+<h3 id="operating-plan-first-ninety-days">Operating plan, first ninety days</h3>
+<p><strong>Days 0–30 (owner: data steward lead).</strong> Pilot with \(40\) sales-ops users on top-\(500\) accounts; gates are \(\geq 90\%\) judged correctness on the \(400\)-question set, \(100\%\) citation presence, zero permission leaks, and median answer time under \(1\) minute versus the \(9\)-minute manual baseline. Steward queue SLA: high-value unmatched accounts reviewed within \(5\) business days. <strong>Days 31–60 (owner: FDE with CRM/ERP platform owners).</strong> Expand account coverage by order value, not alphabetically; add disambiguation prompts where match confidence is split; gate expansion on fuzzy precision holding \(\geq 98.5\%\) and weekly active usage \(\geq 60\%\) of the pilot group. Decide, from logged demand, whether ticket creation is really the phase-2 action users want. <strong>Days 61–90 (owner: sales-ops director).</strong> Roll to the wider \(600\) users region by region, each region gated on its own permission-leak tests. Publish a freshness and coverage dashboard — percentage of order value resolved, ERP replica age, steward backlog — so trust is inspectable. Success at day 90 is not "agent launched" but coverage of order value above \(90\%\) with precision intact and a funded decision on real-time ERP based on measured staleness complaints, not anecdotes.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/html/2307.01231v2">A Critical Re-evaluation of Benchmark Datasets for (Deep) Learning-Based Matching Algorithms</a></li>
+<li><a href="https://owasp.org/projects/top-10-for-large-language-model-applications?tab=example">OWASP Top 10 for Large Language Model Applications</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Entity resolution quantified, precision-first — 25 pts</li>
@@ -160,7 +209,7 @@ recall can grow over time, precision cannot be traded for it</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"The agent is the easy part; trustworthy joins are the product. Profiling shows 14% of ERP orders lack CRM IDs and names differ across all three systems, so weeks one and two build entity resolution — deterministic matches cover 71% of volume, fuzzy matching to 90%, stewards verify the top 500 accounts that carry 68% of order value, precision held at 99%. The agent calls typed, permission-checked tools under the user's own identity, cites system, record and timestamp for every claim, and labels ERP data with its batch time. Pilot gates at 90% judged correctness and zero permission leaks. Actions come in phase two, after read-only trust is earned."</p></article><nav class='pager'><a href='0041-fde-add-ai-to-our-claims-workflow-vague-ask-hard-deadline.html'>&larr; FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline</a><a class='next' href='0043-fde-deploying-an-agent-inside-a-bank-s-vpc-with-restricted-egress.html'>FDE: Deploying an Agent Inside a Bank's VPC With Restricted Egress &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#data-reality-exhibit-hypothetical-profiling-week-1'>Data reality exhibit (hypothetical profiling, week 1)</a><a class='toc-3' href='#entity-resolution-maths'>Entity resolution maths</a><a class='toc-3' href='#agent-architecture'>Agent architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#data-reality-exhibit-hypothetical-profiling-week-1'>Data reality exhibit (hypothetical profiling, week 1)</a><a class='toc-3' href='#entity-resolution-maths'>Entity resolution maths</a><a class='toc-3' href='#agent-architecture'>Agent architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#precision-is-the-budget-recall-is-negotiable'>Precision is the budget; recall is negotiable</a><a class='toc-3' href='#drill-a-steward-approves-a-bad-merge-before-quarter-end'>Drill: a steward approves a bad merge before quarter-end</a><a class='toc-3' href='#operating-plan-first-ninety-days'>Operating plan, first ninety days</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

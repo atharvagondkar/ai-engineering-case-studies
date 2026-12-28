@@ -111,6 +111,29 @@ Verify current BAA/eligibility per service and region before committing; eligibi
 **Quality drops more than 2 points with placeholders?** Improve placeholder typing (role/age-band context without identity), or move that task to BAA path with minimised fields.
 **Regulator audit tomorrow?** Data-flow diagram, gateway enforcement logs, per-request data-class routing records, deletion drill evidence, vendor BAAs — produced from systems, not assembled by hand.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Sensitivity: residual leakage scales with recall's last decimal
+
+The residual-risk arithmetic is unforgiving: leaked identifiers per month $\approx 2\text{M} \times 3.2 \times (1-\text{recall})$. At $99.2\%$ recall that is $\sim 51$k; at $98\%$ it is $\sim 128$k; even at $99.9\%$ it is $\sim 6{,}400$ identifiers reaching a vendor. No plausible NER improvement makes redaction alone sufficient for a non-BAA vendor — recall would need to exceed $99.99\%$ to bring leakage under $\sim 640$/month, and that claim would not survive an audit on real messages with nicknames and typos. So the routing table, not the detector, carries compliance, and any proposal to send clinical free text to the preferred non-BAA model flips the recommendation to "no" regardless of its quality advantage. Precision flips the other way: at $96\%$ precision, over-redaction already costs $0.8$ points of summarisation quality; if precision falls to $90\%$ because the ensemble starts masking drug names and clinic locations as identifiers, quality loss plausibly exceeds the $2$-point budget and the fix is better placeholder typing, not looser recall. Latency has a hard edge too: gateway adds $\sim 90$ms p95 against a $150$ms budget, so a slower NER model or serial (rather than parallel) regex+NER execution breaches the budget and teams will demand a bypass — which network policy must make impossible, or the architecture is decorative. Volume sensitivity is mild: gateway NER at $\$0.0004$/message is $\$800$/month at $2$M messages and $\$8{,}000$ at $20$M, trivial against breach cost; the real scaling cost is re-auditing recall per language, since a language where recall is $97\%$ leaks $3.75\times$ the headline rate and must route to BAA/self-hosted only. Deletion sensitivity is binary: if embeddings, eval sets or backups are outside the crypto-shredding inventory, the $72$-hour deletion proof is false no matter how good detection is.
+
+$$
+\text{leaked/month} \approx 6.4 \times 10^6 \times (1-R), \qquad R=0.992 \Rightarrow \sim 51{,}000
+$$
+
+### Pre-mortem: the summary that named the wrong patient
+
+A cached summary fragment from one patient surfaces in another's thread because a cache key omitted tenant ID, and the output scanner passes it because the name is a valid placeholder-shaped string after rehydration. Detection: canary PII strings seeded per tenant, alerting if they appear in any other tenant's traffic or logs; output-scan block rate and placeholder-integrity failures (page on any mismatch reaching the app layer); gateway bypass attempts detected at network policy; and weekly sampled human audit of redaction recall per language, paging if any language drops below $99\%$. Rollback/containment: disable the shared cache path immediately (per-tenant partitioning enforced in key schema), purge caches and indexes for affected tenants, revoke any direct vendor keys, and treat the event as a privacy incident with notification assessment — not a bug fix. Deletion and breach drills share machinery: crypto-shredding vault keys, purging embeddings, and producing the proof report are rehearsed together quarterly.
+
+### 30-60-90 operating plan
+
+Days 0–30 (Privacy engineer + Platform lead): gateway as the only egress path, tokenisation vault with per-tenant keys, data-class routing table; gates are zero direct vendor SDK calls possible from services, gateway added latency p95 $<150$ms, and log scrubbing verified with canary PII. Days 31–60 (ML engineer + Compliance): extraction on self-hosted model, summarisation/drafting on BAA path, non-BAA models restricted to zero-PII tasks; gates are audited recall $\ge 99\%$ per language, quality within $2$ points of raw baseline, and red-team leak test passed with seeded identifiers. Days 61–90 (Security + Support Ops): deletion drill end-to-end including embeddings and backups, regulator-audit pack generated from systems; gates are deletion proof within $72$ hours in drill, output-scan blocks demonstrated on injected PII, and per-request routing records complete for a sampled audit day.
+
+### Sources
+
+- [HHS guidance on HIPAA de-identification](https://www.hhs.gov/hipaa/for-professionals/privacy/special-topics/de-identification/index.html)
+- [Microsoft Presidio PII detection and de-identification](https://github.com/microsoft/presidio)
+
 ## Rubric
 
 - Minimisation/tokenisation/vault design with data-class routing — 25 pts

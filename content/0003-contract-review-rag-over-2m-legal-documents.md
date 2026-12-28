@@ -88,6 +88,31 @@ Chunking that severs a clause from its defined terms or exceptions ("except as s
 
 Worked extraction check: for a sample MSA, the system returns liability cap '12 months fees', evidence span from Section 11.2, confidence 0.93, plus amendment A3 raising the cap for data-breach claims. The associate sees original and amended values side by side; accepting takes one click, correcting feeds the labelled set. That interaction design is why review averages six minutes on flagged contracts instead of forty-five.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### When extraction stops being obviously right
+
+The base case is $\$0.05$ of extraction plus review on $10\%$ of contracts: $0.10\times 6$ minutes at $\$150$ per hour equals $\$1.50$, for $\$1.55$ per contract against $\$112$ manual. Stress the review rate first. If low-confidence flags rise from $10\%$ to $40\%$, average cost becomes $\$0.05+0.40\times \$15=\$6.05$, still eighteen times cheaper than associates reading everything. Even at a $100\%$ flag rate with six-minute evidence review, cost is $\$15.05$; the design only loses its point if review expands back toward the original $45$ minutes, meaning evidence spans are not actually helping. Extraction price is similarly forgiving: a tenfold model-price rise moves $\$0.05$ to $\$0.50$ and total cost to about $\$2.00$. The dangerous variable is silent error, not unit cost. Suppose liability-cap F1 slips from $0.90$ to $0.82$ and $2\%$ of $2$M contracts carry a missed uncapped-liability flag. That is $40{,}000$ false negatives in the structured store, and portfolio SQL will confidently undercount exposure. If only one in a thousand such misses contributes to a seven-figure dispute, expected loss dwarfs the roughly $\$221$M avoided manual-review cost comparison, which was never a real budget anyway.
+
+$$
+C_{\text{contract}}=\$0.05+r_{\text{flag}}\times \frac{6}{60}\times \$150
+$$
+
+The recommendation flips at the margins, not the core. For a matter room under $5{,}000$ contracts, one-off schema extraction at $\$0.05$ is trivial, but building OCR layout parsing, amendment linking and review queues is not; pure clause RAG wins until portfolio questions appear. At the other end, if new-contract volume rises from $2{,}000$ to $20{,}000$ a day, prompted extraction costs about $\$1{,}000$ daily and a fine-tuned extractor at $\$0.01$ per contract saves roughly $\$800$ a day, justifying labelled-data investment. If schema fields churn monthly, that fine-tune flips back to prompted extraction because retraining and revalidation dominate inference savings.
+
+### Pre-mortem: amendment A3 never links
+
+A master services agreement caps liability at twelve months of fees, but amendment A3 removes the cap for data-breach claims and is scanned as a separate exhibit with a faint header. OCR reads the amount correctly, extraction stores the old cap, and a Q3 renewal query omits the riskiest vendor. Detection needs structural alarms: contracts with amendment-like titles but no parent link, extracted values whose evidence span lacks a section number, numeric fields where digits and spelled-out amounts disagree, and matter-level sampling where attorneys audit $30$ contracts per query class. Alert if unlinked amendments exceed $1\%$ of ingest, evidence-span correctness falls under $98\%$, or verifier disagreement exceeds $5\%$ for liability fields. Rollback means freezing portfolio answers for the affected matter, marking extracted fields provisional, reprocessing the amendment chain with layout-aware OCR, and notifying users who ran saved queries touching those contracts. Q&A can continue with clause citations, but SQL aggregates stay disabled until a fresh $500$-contract labelled sample restores field F1 to at least $0.90$ for liability caps.
+
+### Ninety-day rollout inside the walls
+
+Days 1–30, the legal engineering lead and a senior associate label the $500$-contract gold set across the $40$ fields, while the security architect proves matter walls and customer-managed keys; gate: zero cross-matter retrieval in adversarial tests and evidence spans present on $100\%$ of extracted values. Days 31–60, the data engineer backfills born-digital contracts first, since they are $70\%$ of the corpus, and the review-queue owner tunes flagging at confidence $0.5$; gate: dates and parties F1 at least $0.95$, flagged share under $15\%$, median flagged review under six minutes. Days 61–90, scanned contracts and amendments enter, owned by the OCR pipeline engineer, with portfolio SQL opened to partners only after sampled audits match attorney counts on at least $29$ of $30$ contracts per query class.
+
+### Sources
+
+- [LayoutLM: Pre-training of Text and Layout for Document Image Understanding](https://arxiv.org/abs/1912.13318)
+- [CUAD: An Expert-Annotated NLP Dataset for Legal Contract Review](https://arxiv.org/abs/2103.06268)
+
 ## Rubric and 60–90s closing
 
 Strong: clause-aware chunking, schema extraction to SQL, evidence spans, amendment handling, recall-biased flagging. Weak: generic chunk-and-embed RAG for aggregate questions. Closing: "Parse contracts into addressable clauses, extract a 40-field schema once with verbatim evidence, answer portfolio questions in SQL and open questions with clause-cited RAG, humans only on low confidence. That's about $1.55 per contract against $112 manual, with every number traceable to a page an attorney can check."

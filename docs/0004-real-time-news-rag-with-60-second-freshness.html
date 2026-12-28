@@ -4,6 +4,9 @@
 <title>Real-Time News RAG With 60-Second Freshness · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="real-time-news-rag-with-60-second-freshness">Real-Time News RAG With 60-Second Freshness</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Real-Time News RAG With 60-Second Freshness</span></nav><div class='page-meta'>AI Engineering Cases · 1,619 words · ~8 min read</div><article><h1 id="real-time-news-rag-with-60-second-freshness">Real-Time News RAG With 60-Second Freshness</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A news product answers questions over wire feeds, publisher RSS and transcripts: "What just happened with the rate decision?" Articles must be searchable within 60 seconds of publication, answers must distinguish developing stories from confirmed facts, and corrections/retractions must propagate. Hypothetical scale: 120k articles/day (peak 400/min during breaking events), 2M queries/day, p95 latency 2.5s. Copyright: summarise and cite, never reproduce &gt;90 characters verbatim per source.</p>
@@ -89,7 +92,45 @@
 <p><strong>Answer layer:</strong> Retrieve top-40, rerank with time-aware features, cluster by story, generate with per-claim citations including source + timestamp ("Reuters, 14:02"). Developing-story guardrail: if top sources are &lt;30 min old and disagree on key numbers, answer states what is confirmed vs reported. Corrections: retraction events tombstone chunks and purge cached answers citing them within 60s.</p>
 <p><strong>Caching:</strong> Answer cache keyed by normalised query + story cluster version; breaking stories invalidate on new canonical article, TTL 60s during spikes, 15 min otherwise.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Wires/RSS -&gt; Kafka -&gt; dedup(SimHash) -&gt; chunk/embed
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="38" text-anchor="middle">Wires/RSS</text>
+<line class="dg-arrow" x1="184" y1="34" x2="232" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="38" text-anchor="middle">Kafka</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="38" text-anchor="middle">dedup(SimHash)</text>
+<line class="dg-arrow" x1="628" y1="34" x2="676" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="38" text-anchor="middle">chunk/embed</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">[Hot 72h index] [Cold archive]</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="206" text-anchor="middle">Query</text>
+<line class="dg-arrow" x1="184" y1="202" x2="232" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="182" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="206" text-anchor="middle">retrieve</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="206" text-anchor="middle">recency-decay rerank</text>
+<line class="dg-arrow" x1="628" y1="202" x2="676" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="182" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="206" text-anchor="middle">story cluster</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">cited answer (source+time)</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">Retraction event</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">tombstone chunks + purge answer cache</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Wires/RSS -&gt; Kafka -&gt; dedup(SimHash) -&gt; chunk/embed
                                           |
                               +-----------+-----------+
                               v                       v
@@ -98,15 +139,15 @@
                                           v
 Query -&gt; retrieve -&gt; recency-decay rerank -&gt; story cluster
       -&gt; cited answer (source+time)
-Retraction event -&gt; tombstone chunks + purge answer cache</code></pre>
+Retraction event -&gt; tombstone chunks + purge answer cache</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Ingest rate</td><td>120k/day avg; breaking peak</td><td>1.4/s avg, 6.7/s peak articles</td></tr>
-<tr><td>Embedding load</td><td>120k × 6 chunks × 300 tok = 216M tok/day</td><td>~$4.30/day at $0.02/1M tok — trivial</td></tr>
+<tr><td>Embedding load</td><td>120k × 6 chunks × 300 tok = 216M tok/day</td><td>~\(4.30/day at\)0.02/1M tok — trivial</td></tr>
 <tr><td>Freshness budget</td><td>poll 10s + parse/dedup 5s + embed 3s + index upsert 5s + slack</td><td>p95 ≈ 23s typical, &lt;45s worst</td></tr>
 <tr><td>Query load</td><td>2M/day, peak hour 15%</td><td>83 QPS peak</td></tr>
-<tr><td>Cost/query</td><td>retrieval+rerank $0.001 + LLM 4k in/300 out ~$0.013</td><td>~$0.014; cache hit rate 45% → effective $0.008</td></tr>
-<tr><td>Monthly cost</td><td>60M queries × $0.008 + streaming infra</td><td>~$480k LLM + ~$60k infra</td></tr>
+<tr><td>Cost/query</td><td>retrieval+rerank \(0.001 + LLM 4k in/300 out ~\)0.013</td><td>~$0.014; cache hit rate 45% → effective $0.008</td></tr>
+<tr><td>Monthly cost</td><td>60M queries × $0.008 + streaming infra</td><td>~\(480k LLM + ~\)60k infra</td></tr>
 <tr><td>Dedup value</td><td>38% of wire items are republications</td><td>index and context tokens cut ~1/3; answers cite 3 distinct sources not 12 copies</td></tr>
 </tbody></table></div>
 <p>Key eval: freshness probe (synthetic article injected, time to answerable), citation timestamp accuracy, conflict-handling test set from historical breaking events, and a "stale answer rate": % answers citing superseded figures after a correction (target &lt;0.5% after 5 min).</p>
@@ -130,10 +171,24 @@ Retraction event -&gt; tombstone chunks + purge answer cache</code></pre>
 <p><strong>Q: Query about an event from 2019.</strong> Intent classifier sets decay to none; cold tier dominates; hot tier contributes only if genuinely relevant.</p>
 <p><strong>Q: Peak election night, 10× traffic.</strong> Pre-generated trending answers, cache TTL 30s, shed load by serving cached + retrieval-only snippets before failing.</p>
 <p><strong>Q: Two wires report different death tolls.</strong> Present both with attribution and timestamps, note figures are developing; never pick the larger for drama.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="freshness-is-cheap-attention-is-not">Freshness is cheap; attention is not</h3>
+<p>Recompute the bill under worse caching. At \(60\)M queries a month and $$0.014$ uncached cost, generation-heavy serving would cost $$840{,}000$ before infrastructure. The assumed $45\%$ cache hit rate lowers effective cost to about $$0.008$ and monthly LLM spend to $$480{,}000$. If breaking-news diversity cuts hit rate to $25\%$, effective cost becomes $0.75\times $0.014=$0.0105$, or $$630{,}000$ monthly — an extra $$150{,}000$ for the same product. If hit rate reaches $65\%$ through pre-generating trending answers, spend falls to roughly $$294{,}000$. The flip is therefore not whether to stream ingestion; embedding $216$M tokens a day costs only about $$4.30$. The flip is whether to keep a frontier generator for every uncached query. If cache hit rate stays under $30\%$ for two weeks and simple factual queries exceed half of traffic, route those to a small model at perhaps one fifth the generation cost, accepting slightly plainer prose. If hit rate exceeds $55\%$, keep the better model because caching already bought the margin.</p>
+<div class="math-display">\[C_{\text{month}}=60\text{M}\times (1-h)\times \$0.014+\$60{,}000\]</div>
+<p>Recency decay has its own break point. With a three-hour half-life for breaking intent, a six-hour-old authoritative explainer is weighted by \((1/2)^{2}=0.25\) before relevance, so a thin twenty-minute update can outrank it. That is correct for “what just happened” and wrong for “why did rates move.” If intent classification accuracy falls under about \(85\%\) on labelled queries, decay should be softened — for example half-life from three hours to eight — because misclassified explainers will otherwise cite fragments. Ingest sensitivity is gentler: peak \(400\) articles a minute is \(6.7\) per second; even a fivefold election surge is \(33\) per second, still small beside \(83\) peak QPS of queries. The scarce resource is trustworthy ranking during disagreement, not throughput.</p>
+<h3 id="drill-the-retracted-casualty-figure">Drill: the retracted casualty figure</h3>
+<p>A wire alert reports a casualty number, fifty outlets republish it, dedup correctly collapses them, and the answer cache fills with the figure. Twenty minutes later the wire retracts it, but one regional publisher keeps the old copy and story-cluster versioning fails to invalidate answers citing that copy. Detection: stale-answer probes ask the top trending questions every minute after a correction and measure the share still citing superseded figures, with paging if that share exceeds \(0.5\%\) five minutes after retraction. Also alert when a tombstoned chunk is retrieved even once, when cache entries cite a story version older than the latest canonical article by more than \(60\) seconds during breaking coverage, or when publish-to-searchable p95 exceeds \(45\) seconds. Rollback: purge the whole story cluster cache, tombstone every near-duplicate above the SimHash threshold rather than only the canonical item, force answers for that cluster into confirmed-versus-reported mode, and serve retrieval snippets with timestamps until two independent sources agree. The duty editor, not the model, clears the cluster for normal generation.</p>
+<h3 id="operating-plan">Operating plan</h3>
+<p>Days 1–30, the streaming engineer proves publish-to-searchable p95 under \(45\) seconds on wire feeds, while the newsroom product owner labels conflict cases from historical events; gate: freshness probe passes hourly and verbatim quotation never exceeds \(90\) characters per source in sampled answers. Days 31–60, the ranking engineer tunes intent-based decay and story clustering, and the rights manager encodes per-source full-text versus snippet permissions; gate: stale-answer rate under \(0.5\%\) after corrections and citation timestamp accuracy at least \(98\%\). Days 61–90, the platform lead adds pre-generation for the top \(500\) trending questions and election-night load shedding; gate: cache hit rate at least \(40\%\) without stale answers rising, p95 latency under \(2.5\)s at five times normal traffic in a game day, and retraction purge completing within \(60\) seconds end to end.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://kafka.apache.org/documentation/streams/">Apache Kafka Streams documentation</a></li>
+<li><a href="https://arxiv.org/abs/2005.11401">Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: streaming budget maths, dedup, intent-based decay, retractions, rights, cache invalidation by story version. Weak: nightly index with a "recent" filter. Closing: "Stream articles into a 72-hour hot index in under 45 seconds, collapse wire duplicates, rank by relevance times intent-aware recency, and cite every claim with source and timestamp. Freshness costs almost nothing; story-versioned caching controls the generation bill, and retractions tombstone within a minute — speed with a correction path."</p></article><nav class='pager'><a href='0003-contract-review-rag-over-2m-legal-documents.html'>&larr; Contract Review RAG Over 2M Legal Documents</a><a class='next' href='0005-multilingual-rag-for-12-indian-languages.html'>Multilingual RAG for 12 Indian Languages &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#freshness-is-cheap-attention-is-not'>Freshness is cheap; attention is not</a><a class='toc-3' href='#drill-the-retracted-casualty-figure'>Drill: the retracted casualty figure</a><a class='toc-3' href='#operating-plan'>Operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

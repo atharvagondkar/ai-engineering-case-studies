@@ -113,6 +113,29 @@ Multi-cloud reality: gateway abstracts vendors; identity (SSO/SCIM) and cost att
 **Regulated unit wants its own stack?** Allowed if it meets the same control evidence (logging, eval, egress) via federation; governance is about evidence, not uniformity.
 **Prove platform value to CFO?** Spend attribution, unit-cost trend per team, duplication hours returned, incident/near-miss rate — quarterly, against pre-platform baseline.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Sensitivity: savings cover most of the platform, adoption covers the rest
+
+The platform costs $\sim \$95$k/month; gateway caching/routing saving $18\%$ of $\$410$k/month spend is $\$74$k, leaving a $\$21$k/month gap that duplication and risk must close. The break-even saving rate on spend alone is $95/410 \approx 23.2\%$: if routing to cheaper models and caching deliver $25\%$, the platform pays for itself in cash; if they deliver only $10\%$ ($\$41$k), the case rests entirely on the $\sim 2.7$ engineer-years/year of duplicated plumbing returned and on avoiding one $\$500$k PII incident — at two near-misses per quarter, even a $10\%$ annual conversion probability to a real incident is $\$50$k/year expected value, which does not close a $\$54$k/month gap by itself. Adoption is the sharper sensitivity: savings and attribution scale with migrated spend, so if only the top-10 teams migrate and they represent, say, $55\%$ of spend, realised savings fall to $\sim \$41$k/month and unattributed spend stays near $13\%$, not $<2\%$. Egress enforcement after the 90-day window is therefore an economic control, not just a security one. Team count cuts both ways: at $47$ teams the $5$-person platform team must support $\sim 9$ teams each, feasible only if time-to-first-call is genuinely under an hour and templates exist for RAG/extraction/agent archetypes; if onboarding needs a week of pairing per team, the queue the platform was built to abolish re-forms inside the platform team. Risk-tier mix matters too: if $30\%$ of the $47$ teams turn out to be tier 2–3 rather than mostly tier 0–1, review and red-team capacity, not gateway throughput, becomes the bottleneck and ship times in the tier table slip. Conversely, if AI spend doubles to $\$820$k/month, the same $18\%$ saving is $\$148$k and the platform is unambiguously cash-positive — the governance argument gets easier as sprawl grows, which is an argument for building before it does.
+
+$$
+\text{break-even saving rate} = \frac{95}{410} \approx 23.2\%, \qquad \text{at } 18\%: \$74\text{k saved vs } \$95\text{k cost}
+$$
+
+### Pre-mortem: the gateway is up, the shadow stack is thriving
+
+Six months in, gateway dashboards look clean, but a product team under deadline pressure routes around egress policy via a SaaS tool with embedded AI, and customer data flows to a non-approved vendor exactly as in the original near-miss — invisible because it never touches the gateway. Detection: egress/DNS monitoring for known AI vendor endpoints outside the gateway (alert on any new destination), expense and procurement scanning for AI subscriptions, gateway telemetry flagging tier-0 apps emitting PII patterns for reclassification, and unattributed-spend percentage as a headline metric (page the programme, not a person, if it stalls above $10\%$ after day 90). Rollback here means containment of the bypass: block the egress path, assess what data left, migrate the team with pairing help rather than punishment, and time-box any exception through the executive sponsor with logging. A gateway outage drill belongs in the same plan: multi-AZ, cached config, $99.95\%$ SLO, and a break-glass direct-vendor path that alarms — because if the paved road closes, teams will build dirt roads.
+
+### 30-60-90 operating plan
+
+Days 0–30 (Platform lead + Security): gateway with vendor allowlist, PII scan, budgets and attribution; migrate top-10 spend teams with hands-on help; gates are time-to-first-call $<1$ hour, migrated teams' spend $100\%$ attributed, and developer satisfaction measured, not assumed. Days 31–60 (Platform + Risk/Compliance): prompt/release registry, eval harness in CI, tier classifier verified against gateway telemetry; gates are tier-0 same-day shipping demonstrated, tier-2 tool-scoping enforced in the registry, and budget alerts firing at $50/80/100\%$ in a drill. Days 61–90 (CIO sponsor + Platform): 90-day grandfather window closes, egress policy makes the gateway the only vendor path, quarterly CFO report against the pre-platform baseline; gates are unattributed spend $<2\%$, realised savings tracked against the $18\%$ assumption, near-miss rate falling, and exceptions all time-boxed and logged. If adoption stalls, fix onboarding before tightening enforcement — order matters.
+
+### Sources
+
+- [OWASP Top 10 for Large Language Model Applications](https://owasp.org/projects/top-10-for-large-language-model-applications?tab=example)
+- [NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework)
+
 ## Rubric
 
 - Paved-road platform with governance in defaults — 25 pts

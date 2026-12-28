@@ -101,6 +101,29 @@ Keep shot metadata and embeddings in open formats; the index is rebuildable, the
 **Cost overrun on backfill?** Tier by value stops the bleed: pause cold tiers, keep fresh ingest; unit cost per hour is metered per stage.
 **Multilingual queries against English content?** Multilingual text embeddings for transcript channel; visual channel is language-agnostic. Evaluate per language pair.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Sensitivity: ASR price and shot length carry the whole budget
+
+The $\$0.30$/hour unit cost has only $\$0.05$ of headroom against the $\$0.35$ ceiling, so single line items can flip it. ASR at $\$0.11$ is the largest component: if the 22-language reality forces a pricier model and ASR doubles to $\$0.22$, total cost becomes $\$0.41$/hour and the backfill rises from $\$300$k to $\$410$k — at that point transcript-only indexing for speech-dense collections (lectures, interviews) plus visual indexing only where query logs show visual demand beats uniform dual-channel processing. Frame embedding is the second lever: sampling $1$ frame/2s gives $\sim 1,400$ frames/hour after dedupe; if fast-cut sports content defeats dedupe and frames rise to $1,800$/hour, embedding cost climbs proportionally and shot-boundary keyframing becomes mandatory rather than an optimisation. Shot granularity drives index size quadratically in effect: halving average shot length from $6$s to $3$s doubles shots to $1.2$B, int8 storage from $\sim 450$GB to $\sim 900$GB before HNSW overhead, and ANN latency with it — recall might gain a point while p95 breaks $1.5$s. Recall decomposition is equally fragile: fused $0.78$ plus rerank $0.82$ assumes the two channels fail independently. If ASR errors correlate with visual difficulty (noisy live events are both hard to transcribe and hard to embed), fusion gain shrinks and recall@10 could sit at $0.74$; the flip then is spending on rerank depth (top-50 to top-100, adding $\sim 300$ms) or on ASR vocabulary biasing, not on more vectors. Rights mix matters too: if a region excludes $70\%$ of the archive, post-filtering would need to retrieve $\sim 3.3\times$ deeper for the same recall, which is exactly why pre-filtered shards are structural. Finally, backfill throughput of $463$ video-hours per wall-clock hour assumes spot GPU availability; a $30\%$ shortfall stretches 90 days to $\sim 129$ days unless cold tiers are deferred — acceptable only because value-tiering front-loads demand.
+
+$$
+C_{\text{hour}} = C_{\text{ASR}} + C_{\text{frame}} + C_{\text{text}} + C_{\text{store}} = 0.11+0.09+0.06+0.04 = \$0.30 \le \$0.35
+$$
+
+### Failure drill: rights leak through thumbnails
+
+Pre-mortem: a licensing window expires for a sports collection, the rights shard updates, but cached keyframe thumbnails and moment previews keep surfacing in search results for a restricted region — a contractual breach visible to the rights holder. Detection: synthetic probe queries per region×collection running hourly, asserting zero results from expired licences (any hit pages immediately); result-preview cache hit rate for assets whose rights changed in the last 24h; and recall@10 by region, where a sudden jump in a restricted region signals filtering failure rather than improvement. Rollback: purge preview/CDN caches for the collection, flip the collection to dark (unsearchable) while the shard rebuilds, and only re-enable after probes pass in every region. The drill is rehearsed with a deliberately expiring test licence, because the failure mode is cache invalidation, not the ANN index itself.
+
+### 30-60-90 operating plan
+
+Days 0–30 (Search lead + Media Ops): pilot on $20$k hours across genres; gates are recall@10 $\ge 0.78$ on the $1,500$-query judged set with the real $60/40$ speech/visual mix, and measured unit cost $\le \$0.33$/hour. Days 31–60 (Platform engineer + Rights/Legal): backfill top $20\%$ by demand, fresh ingest searchable within 1 hour; gates are query p95 $<1.5$s under production-like load, zero rights-probe failures, and timestamp accuracy within $\pm 5$s on judged moments. Days 61–90 (Data/ML lead + Product): complete backfill tiers in value order, tune fusion weights per genre; gates are recall@10 $\ge 0.80$, backfill spend within $10\%$ of the $\$300$k model, and a documented decision on cold tiers if unit cost has drifted above $\$0.35$/hour. Pausing cold tiers is a success outcome if the numbers say so, not a schedule failure.
+
+### Sources
+
+- [CLIP: learning transferable visual models from natural language supervision](https://arxiv.org/abs/2103.00020)
+- [Whisper: robust speech recognition via large-scale weak supervision](https://arxiv.org/abs/2212.04356)
+
 ## Rubric
 
 - Dual-channel design with fusion gain quantified — 25 pts

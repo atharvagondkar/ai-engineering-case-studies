@@ -4,6 +4,9 @@
 <title>Synthetic Eval Data Without Fooling Yourself · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="synthetic-eval-data-without-fooling-yourself">Synthetic Eval Data Without Fooling Yourself</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Synthetic Eval Data Without Fooling Yourself</span></nav><div class='page-meta'>AI Engineering Cases · 1,618 words · ~8 min read</div><article><h1 id="synthetic-eval-data-without-fooling-yourself">Synthetic Eval Data Without Fooling Yourself</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Your team needs eval sets for a support/RAG/agent product but real labelled data is scarce: 300 human-labelled cases, need 5,000 covering edge cases, languages, adversarial inputs. Synthetic generation is tempting and dangerous: models generate easy, stereotyped cases, share blind spots with the system under test, and inflate scores. Design synthetic eval generation that actually predicts production quality. Hypothetical: release gates depend on these evals; a fooled gate ships regressions.</p>
@@ -96,12 +99,35 @@
 </ol>
 <p><strong>Adversarial slice:</strong> Dedicated generation for injection, jailbreak, PII extraction, policy edge cases with security review; these gate separately with zero-tolerance categories.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Coverage matrix (intent x difficulty x language x edge)
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">Coverage matrix (intent x difficulty x language x edge)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">generate from real seeds + docs</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">difficulty filter (keep model-disagreement cases)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">label verify + 5% human audit</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">Real-300 anchor score vs synthetic score</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">Spearman &lt; 0.85</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">freeze gating, investigate</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Coverage matrix (intent x difficulty x language x edge)
       -&gt; generate from real seeds + docs
       -&gt; difficulty filter (keep model-disagreement cases)
       -&gt; label verify + 5% human audit
 Real-300 anchor score  vs  synthetic score
-      Spearman &lt; 0.85 -&gt; freeze gating, investigate</code></pre>
+      Spearman &lt; 0.85 -&gt; freeze gating, investigate</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Generation cost</td><td>5,000 cases × 2.5k tok generation + verification</td><td>~$60–120 total — cost is not the constraint</td></tr>
@@ -134,10 +160,27 @@ Real-300 anchor score  vs  synthetic score
 <p><strong>Q: Languages with no expert labellers.</strong> Native-speaker contractors for anchor set; synthetic-only languages labelled provisional, no hard gating.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Coverage exhibit: the matrix might show 420 English billing cases but only 12 Spanish adversarial cases; the report labels the Spanish adversarial cell 'insufficient evidence' instead of letting its noisy 58% score hide inside a blended 84%. Generation budget then flows to thin cells first, which is where release risk actually concentrates.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="precision-is-cheap-being-precisely-wrong-is-the-risk">Precision is cheap; being precisely wrong is the risk</h3>
+<p>The synthetic set's seduction is numerical. Five thousand cases give standard error near \(20/\sqrt{5{,}000}\approx0.3\) points, while the \(300\)-case real anchor has standard error about \(20/\sqrt{300}\approx1.2\) points. Synthetic scores can therefore distinguish tiny prompt changes that the real set cannot. But if generator, system and judge share blind spots, that precision measures agreement with a fiction. The governing sensitivity is correlation across model variants: at Spearman \(\rho\geq0.85\), synthetic ranking is trusted for gating; below \(0.85\), gating freezes even if the synthetic score looks beautiful. A rise from \(82\) to \(89\) synthetically while the real anchor stays at \(74\) is not an improvement to celebrate. It is evidence of style leakage until proved otherwise.</p>
+<div class="math-display">\[\mathrm{SE}_{\mathrm{synthetic}}\approx\frac{20}{\sqrt{5{,}000}}\approx0.28,\qquad \mathrm{SE}_{\mathrm{real}}\approx\frac{20}{\sqrt{300}}\approx1.15\]</div>
+<p>Difficulty filtering changes effective size. If \(38\%\) of generated cases pass every model, only about \(3{,}100\) discriminative cases remain, and standard error rises to roughly \(0.36\) points. Still precise, but coverage cells matter more than the total: a Spanish adversarial cell with \(12\) cases cannot support a release claim, however large the English billing cell becomes. Label quality has a similar cliff. At the \(3\%\) label-error ceiling, about \(150\) of \(5{,}000\) labels are wrong. Human audit of \(5\%\) means \(250\) cases and \(12.5\) expert-hours; cutting audit to \(1\%\) saves ten hours but leaves only \(50\) inspected labels, too few to estimate a \(3\%\) error rate tightly. If the real anchor shrinks to \(100\) cases, its standard error becomes \(2\) points and divergence detection weakens sharply. Spend the \(40\) expert-hours monthly on anchor and audit, not bulk generation.</p>
+<h3 id="pre-mortem-the-prompt-learns-the-exam-s-accent">Pre-mortem: the prompt learns the exam's accent</h3>
+<p>A prompt revision adds examples phrased like the synthetic generator's favourite templates. Synthetic score jumps seven points, the team prepares to ship, and production thumbs do not move. Real-anchor score is flat, and per-cell analysis shows gains concentrated where generated questions echo the new examples. Detection is built into reporting: real and synthetic scores are never blended, Spearman correlation across at least six variants is recomputed, label-audit error is tracked by cell, and any cell under \(30\) cases is labelled insufficient evidence. Thresholds are correlation below \(0.85\), synthetic-real divergence beyond roughly two anchor standard errors, label error above \(3\%\), or adversarial failures being averaged into a passing mean.</p>
+<p>Rollback freezes release gating on the synthetic set, withdraws the prompt decision that relied on it, and regenerates seeds from production logs with diversified personas and phrasing. Contaminated or style-leaked cases are retired, canary strings are checked against training corpora, and the refreshed set runs in shadow until correlation recovers. The team may still use synthetic cases for debugging; it may not use them to approve a release.</p>
+<h3 id="30-60-90-days">30-60-90 days</h3>
+<p><strong>Days 1–30 — Evaluation Lead and Domain Experts.</strong> Build the coverage matrix across intent, difficulty, language and edge condition; protect the \(300\)-case real anchor. Gate: every cell has a target count, generator/system/judge families are separated where feasible, and synthetic data is barred from training corpora.</p>
+<p><strong>Days 31–60 — Data Platform Engineer and Labelling Operations Manager.</strong> Generate from real seeds and documents, filter non-discriminative cases, verify labels and audit \(5\%\). Gate: label error below \(3\%\), cells under \(30\) cases flagged, and generation lineage is traceable from seed to audit verdict.</p>
+<p><strong>Days 61–90 — Release Manager and Security Reviewer.</strong> Add adversarial slices, monthly production-failure mining and quarterly held-out refresh. Gate: Spearman correlation at least \(0.85\) before gating, zero-tolerance categories reported separately, and divergence automatically freezes synthetic-based approvals.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2212.10560">Wang et al., “Self-Instruct: Aligning Language Models with Self-Generated Instructions”</a></li>
+<li><a href="https://arxiv.org/abs/2304.12244">Xu et al., “WizardLM: Empowering Large Language Models to Follow Complex Instructions”</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: coverage matrix, family separation, difficulty filtering, real-anchor correlation, contamination control. Weak: "generate 5,000 questions with GPT and score". Closing: "Synthetic evals are cheap precision; the danger is being precisely wrong. Generate against a coverage matrix from real seeds, keep generator, system and judge in different families, filter for discriminative difficulty, audit labels — and never gate on synthetic scores unless they still track the real labelled anchor."</p></article><nav class='pager'><a href='0019-llm-observability-debugging-the-ai-got-worse.html'>&larr; LLM Observability: Debugging 'The AI Got Worse'</a><a class='next' href='0021-hallucination-control-for-a-financial-advice-assistant.html'>Hallucination Control for a Financial Advice Assistant &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#precision-is-cheap-being-precisely-wrong-is-the-risk'>Precision is cheap; being precisely wrong is the risk</a><a class='toc-3' href='#pre-mortem-the-prompt-learns-the-exam-s-accent'>Pre-mortem: the prompt learns the exam's accent</a><a class='toc-3' href='#30-60-90-days'>30-60-90 days</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

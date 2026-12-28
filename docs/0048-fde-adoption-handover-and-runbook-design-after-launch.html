@@ -4,6 +4,9 @@
 <title>FDE: Adoption, Handover and Runbook Design After Launch · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="fde-adoption-handover-and-runbook-design-after-launch">FDE: Adoption, Handover and Runbook Design After Launch</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; Forward Deployed Engineering &rsaquo; <span>FDE: Adoption, Handover and Runbook Design After Launch</span></nav><div class='page-meta'>Forward Deployed Engineering · 1,838 words · ~9 min read</div><article><h1 id="fde-adoption-handover-and-runbook-design-after-launch">FDE: Adoption, Handover and Runbook Design After Launch</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Your agent launched 6 weeks ago at a healthcare-services customer (scheduling + intake assistant, 800 staff users). Technical metrics are green, but <strong>weekly active usage is 31%</strong> of target users, the customer team has one part-time admin, and your FDE engagement ends in 4 weeks. Renewal review is in 90 days. Objective: lift adoption to ≥65% WAU, hand over operations the customer can actually run, and leave runbooks/evals that survive your departure. Constraints: no new features promised; customer team capacity ~0.5 FTE; change management is the customer's, influence is yours.</p>
@@ -86,13 +89,45 @@
 <h2 id="structure">Structure</h2>
 <p>Diagnose adoption by segment, fix the top friction in workflow (not features), build operational muscle through paired runbook drills, and transfer ownership with evidence (customer runs an incident drill and a release without you). Handover is a capability transfer, not a document dump.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>800 staff, WAU 31% -&gt; funnel diagnosis
+<figure class="diagram"><svg viewBox="0 0 860 572" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">800 staff, WAU 31%</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">funnel diagnosis</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">never tried 38% | churned 19% | occasional 12% | active 31%</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">Fixes: EHR sidebar embed, top-2 form extraction, peak latency</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">manager cascade + champions + feedback loop</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">Handover: runbooks + drills (customer runs unaided)</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="458" text-anchor="middle">wks1-2 FDE leads</text>
+<line class="dg-arrow" x1="258" y1="454" x2="306" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="434" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">wk3 customer leads</text>
+<line class="dg-arrow" x1="554" y1="454" x2="602" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="434" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="458" text-anchor="middle">wk4 solo</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="542" text-anchor="middle">Target WAU &gt;=65% before renewal review (90 days)</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>800 staff, WAU 31% -&gt; funnel diagnosis
   never tried 38% | churned 19% | occasional 12% | active 31%
 Fixes: EHR sidebar embed, top-2 form extraction, peak latency
       manager cascade + champions + feedback loop
 Handover: runbooks + drills (customer runs unaided)
   wks1-2 FDE leads -&gt; wk3 customer leads -&gt; wk4 solo
-Target WAU &gt;=65% before renewal review (90 days)</code></pre>
+Target WAU &gt;=65% before renewal review (90 days)</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="adoption-diagnosis-hypothetical-funnel">Adoption diagnosis (hypothetical funnel)</h3>
 <pre><code>Target users 800; WAU 31% = 248
@@ -155,6 +190,20 @@ Value at stake: handling-time saving measured 4.2 min/task for actives;
 <p><strong>Admin makes a bad prompt change after handover?</strong> Eval gate + canary + rollback in release procedure; change log reviewed weekly for first month.</p>
 <p><strong>Champions burn out?</strong> Rotate, recognise in team metrics, cap office hours; champions are volunteers with day jobs.</p>
 <p><strong>Renewal asks for discount due to low adoption?</strong> Counter with measured hours saved and adoption trend; offer success-plan milestones instead of price cuts.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="adoption-maths-which-segment-actually-carries-the-renewal">Adoption maths: which segment actually carries the renewal?</h3>
+<p>The funnel is \(800\) staff: \(304\) never tried, \(152\) churned, \(96\) occasional, \(248\) weekly active (\(31\%\)). Reaching \(65\%\) means \(520\) weekly users, a gain of \(272\). Sensitivity by segment shows where effort pays. Converting half the never-tried group adds \(152\) users; converting half the churned adds only \(76\), but churned users are cheaper to win if first-task failure is fixed, because they already know the tool exists. Value per active user is \(18\) tasks/week \(\times 4.2\) minutes saved \(=75.6\) minutes weekly, so</p>
+<div class="math-display">\[V_{\text{week}} = \frac{\text{WAU} \times 18 \times 4.2}{60}\ \text{hours},\]</div>
+<p>giving about \(313\) hours at \(248\) users and \(655\) at \(520\). Stress the inputs: if tasks per user are really \(10\), not \(18\), the \(65\%\) prize falls to about \(364\) hours/week and the renewal case needs quality or intake-cycle arguments alongside. If time saved is \(2.5\) minutes rather than \(4.2\) — measured on enthusiasts, who may be faster anyway — value at target drops to roughly \(390\) hours. The flip point for strategy: if first-task success rises from \(74\%\) to \(\geq 88\%\) and p95 latency falls below \(3.5\) seconds yet WAU stalls near \(40\%\), friction was not the binding constraint; manager discouragement or workflow mismatch is, and more engineering is the wrong spend compared with clinic-level change management or a phase-2 integration. Conversely, if the EHR sidebar embed alone converts churned users at high rate, the \(61\%\) context-switch complaint was the whole story and champions matter less than placement. Segment-level WAU, not the blended number, tells you which world you are in.</p>
+<h3 id="drill-handover-succeeds-on-paper-the-token-expires-on-a-monday">Drill: handover succeeds on paper, the token expires on a Monday</h3>
+<p>Pre-mortem: two weeks after FDE departure, the EHR integration token expires during clinic peak; the sidebar assistant fails, staff revert to manual intake, and the part-time admin cannot find the rotation procedure. Detection: synthetic intake task run every \(15\) minutes through the real EHR integration, paging the customer admin and vendor escalation path after two consecutive failures; token-expiry monitoring alerting at \(14\), \(7\), and \(2\) days before expiry, because expiry is a calendar event, not a surprise; and WAU dashboard reviewed weekly, where a drop of more than \(5\) points week over week triggers investigation before renewal metrics absorb the damage. Rollback and recovery: admin follows the runbook's token-rotation steps — drilled, not just documented — while safe-mode messaging in the sidebar tells staff the assistant is down and manual intake applies, rather than leaving a spinning panel. If rotation fails within one hour, vendor escalation engages under the agreed path. The post-incident check is whether the customer team executed unaided; if the FDE had to rescue, handover acceptance was premature and paired operations resume for the specific gap.</p>
+<h3 id="30-60-90-toward-the-renewal-review">30-60-90 toward the renewal review</h3>
+<p><strong>Days 0–30 (owner: FDE with customer owner).</strong> Ship EHR sidebar embed, top-2 form extraction fixes, and peak-latency work; launch manager dashboards and \(12\) champions. Paired operations: FDE leads weeks 1–2, customer leads week 3, customer solo week 4. Gates: first-task success \(\geq 88\%\), p95 \(&lt;3.5\) seconds at clinic peak, WAU trending through \(45\%\). <strong>Days 31–60 (owner: customer owner, admin running weekly ops).</strong> Two consecutive weekly-ops cycles — eval run, quality sampling, cost report — executed by the customer; one minor prompt or template change shipped solo through eval gate and canary. Gate: incident drill run unaided, WAU at or above \(55\%\) or a segmented explanation of the shortfall with a phase-2 proposal. <strong>Days 61–90 (owner: sponsor preparing renewal).</strong> Renewal narrative built on WAU trend and hours saved at observed, not assumed, task rates; RACI signed with named backup owner; champion rotation to prevent burnout. Gate: WAU \(\geq 65\%\) or an honest trend-plus-value case. The engagement ends when capability has demonstrably transferred, which is a stricter test than documents delivered.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://www.hl7.org/fhir/">HL7 FHIR</a></li>
+<li><a href="https://sre.google/sre-book/table-of-contents/">Google SRE Book</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Adoption funnel segmented with friction quantified — 25 pts</li>
@@ -166,7 +215,7 @@ Value at stake: handling-time saving measured 4.2 min/task for actives;
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"The system is green and adoption is 31% — renewal follows usage, so we diagnose the funnel: 38% never tried, 19% churned after a failed first task, and the agent lives in the wrong tab. Fixes are workflow embedding in the EHR sidebar, first-task success on the two failing form types, and peak latency under 3.5 seconds, plus champions and manager dashboards. Handover is paired operations over four weeks ending with the customer running an incident drill and a release solo. At 65% weekly usage, hours saved double to about 655 a week — that trend is the renewal case."</p></article><nav class='pager'><a href='0047-fde-data-access-and-acl-failure-in-an-enterprise-rag-deployment.html'>&larr; FDE: Data Access and ACL Failure in an Enterprise RAG Deployment</a><a class='next' href='0049-fde-bespoke-build-for-one-customer-vs-reusable-platform.html'>FDE: Bespoke Build for One Customer vs Reusable Platform &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#adoption-diagnosis-hypothetical-funnel'>Adoption diagnosis (hypothetical funnel)</a><a class='toc-3' href='#adoption-plan-4-weeks'>Adoption plan (4 weeks)</a><a class='toc-3' href='#handover-package'>Handover package</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#adoption-diagnosis-hypothetical-funnel'>Adoption diagnosis (hypothetical funnel)</a><a class='toc-3' href='#adoption-plan-4-weeks'>Adoption plan (4 weeks)</a><a class='toc-3' href='#handover-package'>Handover package</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#adoption-maths-which-segment-actually-carries-the-renewal'>Adoption maths: which segment actually carries the renewal?</a><a class='toc-3' href='#drill-handover-succeeds-on-paper-the-token-expires-on-a-monday'>Drill: handover succeeds on paper, the token expires on a Monday</a><a class='toc-3' href='#30-60-90-toward-the-renewal-review'>30-60-90 toward the renewal review</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

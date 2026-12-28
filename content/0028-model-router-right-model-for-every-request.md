@@ -111,6 +111,29 @@ Managed routing is a fine v1; go custom when per-task λ, exploration logging or
 **Why not route on length alone?** Length correlates r≈0.4 with difficulty; short prompts can be brutal, long ones trivial. Extra features buy ~9 points of routing accuracy ≈ $1.9k/day here.
 **When retire the router?** When one tier dominates the price/quality curve; re-run the tier exhibit quarterly.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### How wrong the mix can be before the router stops winning
+
+The simulated $55/32/13$ S/M/L mix gives $\$0.00247$ per request against $\$0.01065$ all-frontier. Mix errors are expensive in a specific direction: shifting ten points of traffic from S to L adds $0.10 \times (\$0.01065-\$0.00048) \approx \$0.00102$ per request, or about $\$3{,}050$ daily at $3$M requests — a $40\%$ increase on the $\$7{,}700$ routed bill from a single threshold mistake. Shifting ten points from S to M costs only about $\$620$ daily, so thresholds should err toward M, not L, when uncertain. Quality sensitivity runs the other way: S succeeds on $96.1\%$ of easy requests but $71\%$ of hard ones, so if the classifier mislabels $5\%$ of hard traffic as easy and that traffic is, say, $20\%$ of volume, the added failure rate is $0.05 \times 0.20 \times (94.5-71)\% \approx 0.24$ points — half the entire $0.5$-point quality budget consumed by one error mode. The objective makes the trade explicit per task family:
+
+$$\text{choose tier} = \arg\min_{t}\ \left( \text{cost}_t + \lambda \times (1-\text{success}_t) \right)$$
+
+For extraction with $\$0.02$ rework, $\lambda = 0.02$ means a tier must buy at least $5$ points of success to justify $\$0.001$ more per request; for brainstorming with near-zero rework cost, $\lambda$ approaches zero and S wins almost everywhere. Exploration is not free either: routing $2\%$ of requests one tier up costs roughly $0.02 \times 3\mathrm{M} \times \$0.003 \approx \$180$ daily at blended tier gaps, about $2.3\%$ of the routed bill — cheap insurance, but if exploration rose to $10\%$ it would cost near $\$900$ daily and should then be justified by measured threshold improvements. The router itself flips to the single-mid-tier alternate if hard traffic shrinks below the point where M's $88\%$ hard success breaks the guardrail, or if volume falls under roughly $200$k requests daily, where $\$7{,}680$-style simplicity beats operating a classifier, verifier and logging pipeline.
+
+### Failure drill: the provider quietly updates the small model
+
+Floating aliases are banned for this reason, but suppose a pinned S version is deprecated and its replacement, migrated hastily, is $4$ points worse on extraction. The first signal is not user complaints; it is escalation rate moving more than $2$ points within a week and verifier failures concentrating in one task family, while audited success on the exploration slice — where bigger models still see comparable traffic — stays flat, isolating S as the culprit. Thresholds for action: escalation above $9\%$ overall or audited success below $94.0\%$ freezes further rollout and shifts the affected family's thresholds one tier up automatically. Rollback means reverting to the previous pinned version if still served, or rebalancing mix toward M (costing roughly $\$620$ daily per ten points shifted) while the new S version is re-labelled offline on the $200$k difficulty set. The drill also covers router failure itself: the classifier is in-process with a $60$ms p95 budget, and if it errors, traffic fails open to M — at $3$M requests that is $\$7{,}680$ daily, painful but bounded, whereas failing open to L would burn $\$31{,}950$ daily for the duration of the outage.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the ML engineer labels the $200$k historical sample by cheapest succeeding tier and trains the difficulty classifier, while the platform engineer builds counterfactual logging with propensities; the gate is offline simulation reproducing a mix near $55/32/13$ with predicted success at least $94.0\%$. Days 31–60, the product manager agrees per-family $\lambda$ values with task owners, hard rules for regulated and pinned traffic go live first, and shadow mode must show router p95 under $60$ms with zero requests failed by router errors before $10\%$ rollout. Days 61–90, engineering expands to full traffic with $2\%$ exploration running, the evaluation lead publishes weekly drift reports per family, and the closing gate is seven consecutive days at or under $\$8{,}500$ daily spend, audited success at least $94.0\%$, escalation at most $9\%$, and a rehearsed fail-open-to-M test.
+
+### Sources
+
+- Ong et al., “RouteLLM: Learning to Route LLMs with Preference Data” — https://arxiv.org/abs/2406.18665
+- Ding et al., “Hybrid LLM: Cost-Efficient and Quality-Aware Query Routing” — https://arxiv.org/abs/2404.14618
+
 ## Rubric
 
 - Per-request tier economics, segment-conditional quality — 25 pts

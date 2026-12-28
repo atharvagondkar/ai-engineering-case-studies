@@ -4,6 +4,9 @@
 <title>On-Device AI for a Mobile App (Offline-First) · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="on-device-ai-for-a-mobile-app-offline-first">On-Device AI for a Mobile App (Offline-First)</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>On-Device AI for a Mobile App (Offline-First)</span></nav><div class='page-meta'>AI Engineering Cases · 1,000 words · ~5 min read</div><article><h1 id="on-device-ai-for-a-mobile-app-offline-first">On-Device AI for a Mobile App (Offline-First)</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A field-service app used by <strong>240k technicians</strong>, often in basements, rural sites and airplane-mode depots, wants AI help: summarise job notes, extract part numbers from photos, draft customer updates. Cloud AI fails exactly where the work happens. Objective: core features work fully offline, sync when connected; app size increase ≤250MB; works on mid-range Android (4GB RAM, 2022-era SoC) and iPhone 12+; battery impact &lt;3% per shift; no customer data leaves the device for the offline features.</p>
@@ -86,12 +89,41 @@
 <h2 id="structure">Structure</h2>
 <p>Tier by device capability and task criticality; pick model size from memory/battery budgets, not benchmark leaderboards; design sync/conflict handling as a first-class feature; keep a cloud escalation path for hard cases when online.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Field app -&gt; device tier check (RAM/SoC/thermal)
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Field app</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">device tier check (RAM/SoC/thermal)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">on-device 3B INT4 (deferred download) + OCR model</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">offline draft/summarise/extract, streamed tokens</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="290" text-anchor="middle">encrypted local store</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="290" text-anchor="middle">sync when online</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">(vector-clock conflicts: tech edits vs master data)</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">Low confidence + online</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">cloud escalation (marked)</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Field app -&gt; device tier check (RAM/SoC/thermal)
       -&gt; on-device 3B INT4 (deferred download) + OCR model
       -&gt; offline draft/summarise/extract, streamed tokens
       -&gt; encrypted local store -&gt; sync when online
          (vector-clock conflicts: tech edits vs master data)
-Low confidence + online -&gt; cloud escalation (marked)</code></pre>
+Low confidence + online -&gt; cloud escalation (marked)</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="model-sizing-exhibit">Model sizing exhibit</h3>
 <div class='table-wrap'><table><thead><tr><th>Option</th><th>Params</th><th>INT4 size</th><th>RAM at runtime</th><th>Decode (mid Android)</th><th>Task quality (hypothetical eval)</th></tr></thead><tbody>
@@ -104,7 +136,7 @@ Low confidence + online -&gt; cloud escalation (marked)</code></pre>
 <p>Battery: sustained decode draws ~3.5W on mid-range SoC; 40 drafts/shift × 6s = 240s × 3.5W = 0.23Wh against a ~15Wh battery ≈ 1.6% — inside the 3% budget, but thermal throttling after ~90s continuous decode halves tok/s, so batch background summarisation with cooldown gaps.</p>
 <h3 id="architecture">Architecture</h3>
 <p>On-device runtime (llama.cpp/MLC-class on Android, Core ML/MLX-class on iOS) behind a capability abstraction: the app queries device tier (RAM, SoC, free storage, thermal state) and selects model variant or disables generative features gracefully — OCR extraction still works everywhere. All inference local; sync layer queues job records, drafts and corrections in an encrypted local store, syncing with vector-clock conflict resolution (technician edits win over server templates; server wins on pricing/parts master data). Corrections captured offline become, with consent, fine-tuning/eval data on sync — the fleet is a data flywheel if privacy terms are explicit.</p>
-<p>Cloud escalation: when online and the small model reports low confidence (extraction) or the user taps "improve", send to cloud model; mark cloud-improved drafts visibly. Expected escalation 12% of drafts — cloud cost at 240k users × 40 drafts/day… realistically 3M drafts/day × 12% × $0.004 = $1,440/day, versus $12,000/day if everything were cloud — and offline capability is the actual product requirement.</p>
+<p>Cloud escalation: when online and the small model reports low confidence (extraction) or the user taps "improve", send to cloud model; mark cloud-improved drafts visibly. Expected escalation 12% of drafts — cloud cost at 240k users × 40 drafts/day… realistically 3M drafts/day × 12% × \(0.004 =\)1,440/day, versus $12,000/day if everything were cloud — and offline capability is the actual product requirement.</p>
 <p><strong>Recommendation:</strong> 3B INT4 deferred-download, OCR on all devices, tiered capability gating, offline-first sync with explicit conflict rules, cloud escalation when online. Pilot with 2,000 technicians across device tiers; gate rollout on crash-free rate, OOM rate &lt;0.5%, draft acceptance ≥60%.</p>
 <h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
@@ -137,6 +169,19 @@ Low confidence + online -&gt; cloud escalation (marked)</code></pre>
 <p><strong>Enterprise customer demands MDM model pinning?</strong> Version pinning per tenant in the distribution manifest; support N-2 versions.</p>
 <p><strong>Extraction accuracy below bar on dirty nameplates?</strong> Photo-quality guidance in camera UI, multi-frame capture, confidence threshold routing to manual entry — measure field accuracy, not lab OCR.</p>
 <p><strong>App store review of downloadable model?</strong> Declare it, host on our CDN, no code execution from download — weights only, signed and checksummed.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="sensitivity-decode-speed-and-battery-not-cloud-price-decide-this">Sensitivity: decode speed and battery, not cloud price, decide this</h3>
+<p>Cloud escalation is surprisingly insensitive. At \(3\)M drafts/day and $$0.004$ per escalation, moving the escalation rate from $12\%$ to $30\%$ raises cost from $$1,440$ to $$3,600$/day — still far below the $$12,000$/day all-cloud figure, and offline capability is the actual requirement anyway. Escalation would need to approach $100\%$ before cost alone flipped the design, by which point the product promise, not the bill, would have failed. The binding constraints are on the handset. If sustained decode on the 2022-era mid-range SoC is $7\(tok/s rather than\)14$ tok/s after thermal throttling, an 80-token draft takes $11.4\(s instead of\)5.7$s, and the $600$ms first-token experience no longer saves acceptance; below roughly $9$ tok/s the right move flips to the 1B model for drafting (quality $0.71\(, but\)28$ tok/s) or to template-assisted drafting, reserving the 3B model for summarisation where waiting is tolerable. Battery flips earlier than intuition suggests: $E = 40 \times 6\text{s} \times 3.5\text{W} = 0.23\(Wh is\)1.6\%\(of a\)15$Wh battery, but a heavy user doing $100$ drafts plus background summaries reaches about $3.9\%$, breaching the $3\%$ shift budget — so per-user adaptive caps (shorter drafts after 60 generations, summarisation only while charging or idle) are part of the design, not polish. Storage is the third flip: if low-storage devices are $35\%\(rather than\)18\%$ of Android, the $1.8$GB deferred download excludes over a third of the fleet from generative features, and a $0.6$GB 1B tier stops being a fallback and becomes the main product for that segment. RAM headroom is binary: $2.6$GB runtime on a $4$GB device leaves little for the host app, so if OOM kills exceed $0.5\%$ in pilot, context must shrink from $2$k to $1$k tokens before any model change.</p>
+<div class="math-display">\[t_{\text{draft}} = \frac{80\ \text{tokens}}{r_{\text{decode}}}, \qquad r_{\text{decode}} &lt; 9\ \text{tok/s} \Rightarrow \text{drop to 1B tier}\]</div>
+<h3 id="failure-drill-a-model-update-strands-a-depot">Failure drill: a model update strands a depot</h3>
+<p>Scenario: the monthly model update downloads partially at a depot, checksum passes on a truncated-but-valid archive variant, and the app crash-loops on launch for \(2,000\) technicians who then cannot open job records at all — worse than losing AI. Detection: crash-free rate by model version (page if a new version is \(&gt;0.3\) points below the previous within 2 hours of rollout), model-load failure rate \(&gt;0.1\%\), OOM rate \(&gt;0.5\%\), and draft-acceptance collapsing below \(45\%\) on any device tier. Rollback must not require connectivity the user may not have: keep the previous model version on device until the new one passes a self-test generation, flip the distribution manifest to pin the old version, and make the app degrade to OCR-plus-templates if model loading fails twice. The non-negotiable is that job records and sync never depend on the generative stack being healthy.</p>
+<h3 id="30-60-90-operating-plan">30-60-90 operating plan</h3>
+<p>Days 0–30 (Mobile lead + ML engineer): device-lab matrix across the top 40 SoC/RAM combinations; gates are decode \(\ge 12\) tok/s sustained for 90s on mid-range Android, OOM \(&lt;0.5\%\), and part-number extraction accuracy measured on dirty nameplates, not lab images. Days 31–60 (Field Ops + Support): pilot with \(2,000\) technicians stratified by tier; gates are draft acceptance \(\ge 60\%\), battery drain \(&lt;3\%\)/shift at the 90th percentile, and sync-conflict rate with zero silent overwrites of technician edits. Days 61–90 (Release manager + Privacy owner): staged fleet rollout with delta updates; gates are download completion \(\ge 95\%\) within a week on Wi-Fi, escalation rate \(\le 15\%\), and a passed offline update-rollback drill. If the mid-range tier fails its gate, ship OCR everywhere and generative features only where the hardware earns it.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2210.17323">GPTQ: accurate post-training quantization for generative pre-trained transformers</a></li>
+<li><a href="https://github.com/ggerganov/llama.cpp">llama.cpp inference engine</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Model size derived from RAM/storage/battery budgets — 25 pts</li>
@@ -148,7 +193,7 @@ Low confidence + online -&gt; cloud escalation (marked)</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Technicians work where connectivity does not, so inference moves to the device: a 3B model in INT4, downloaded on first Wi-Fi, streaming drafts at 14 tokens a second on mid-range Android, with OCR extraction on every device and generative features gated by RAM and thermals. Battery cost is about 1.6% per shift. Sync is offline-first with explicit conflict rules — technician edits win — and cloud escalation handles the hardest 12% when online, at a tenth of all-cloud cost. Pilot on 2,000 users across device tiers, gated on OOM rate and draft acceptance, before fleet rollout."</p></article><nav class='pager'><a href='0031-semantic-caching-and-prompt-caching-at-scale.html'>&larr; Semantic Caching and Prompt Caching at Scale</a><a class='next' href='0033-multimodal-document-understanding-invoices-to-erp.html'>Multimodal Document Understanding: Invoices to ERP &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#model-sizing-exhibit'>Model sizing exhibit</a><a class='toc-3' href='#architecture'>Architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#model-sizing-exhibit'>Model sizing exhibit</a><a class='toc-3' href='#architecture'>Architecture</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#sensitivity-decode-speed-and-battery-not-cloud-price-decide-this'>Sensitivity: decode speed and battery, not cloud price, decide this</a><a class='toc-3' href='#failure-drill-a-model-update-strands-a-depot'>Failure drill: a model update strands a depot</a><a class='toc-3' href='#30-60-90-operating-plan'>30-60-90 operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -89,6 +89,31 @@ Quoting base fare without taxes/baggage; timezone/date errors on red-eyes ("Frid
 
 Ranking exhibit: three Singapore options are shown as total trip cost, not fare alone — ₹38,400 landing 08:10 with 20kg baggage, ₹35,900 landing 01:40 without baggage, and ₹41,200 refundable landing 11:30. The agent states why the middle option is cheapest and what it sacrifices, so the traveller chooses with eyes open rather than discovering baggage fees at checkout.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Unit economics survive; trust failures do not
+
+Per booked trip, commission at $4\%$ of a ₹$45{,}000$ basket is ₹$1{,}800$, against roughly ₹$35$ of search and model cost. Even if conversion falls from $18\%$ to $9\%$ on $100{,}000$ monthly requests, bookings halve to $9{,}000$ and commission to about ₹$1.62$ crore, while search cost is incurred on all requests: $100{,}000$ trips at roughly ₹$25$ of API fees plus model turns still leaves margin, provided support contacts stay under $0.3$ per booking. The flip variable is failure handling cost. If a mishandled partial booking costs ₹$6{,}000$ in refunds, rebooking help and compensation, then a failure rate above $1{,}800/6{,}000=30\%$ wipes out commission — comfortably high. But if the failure is a double charge or wrong-date non-refundable ticket, reputational and chargeback cost is not ₹$6{,}000$; one viral case can suppress conversion across the funnel. Hence zero tolerance for double charges is not moralising, it is funnel protection.
+
+$$
+\text{Margin per booking}=0.04\times 45{,}000-35-p_{\text{fail}}\times C_{\text{fail}}
+$$
+
+Fare movement sensitivity justifies the re-price gate. Median search-to-pay is nine minutes and about $7\%$ of fares change. Without re-pricing, roughly $1{,}260$ of $18{,}000$ monthly bookings would attempt payment at a stale price. If the gate threshold is loosened from $2\%$ movement to $5\%$, more bookings complete without re-confirmation, but on a ₹$38{,}400$ option a $5\%$ jump is ₹$1{,}920$ silently absorbed by either traveller or platform. That flips the recommendation: keep $2\%$ for consumer bookings, and only pre-authorise larger movement for corporate travellers with an explicit budget cap. Search cost also flips ranking breadth: six searches per trip at up to $\$0.05$ each is fine, but if aggregator fees triple, exhaustive date-flexibility search should shrink to cached fares plus two live checks.
+
+### Drill: ticketed flight, vanished hotel
+
+A Delhi–Singapore flight tickets successfully, then the hotel wholesaler times out and returns no confirmation; retrying naively could create a second hotel reservation or, worse, re-run payment. Detection is saga-state based: any trip stuck between payment authorisation and hotel confirmation for over five minutes alerts the travel operations on-call, and duplicate idempotency keys, payment authorisations without ticket numbers, or ticket numbers without calendar invites appear on a reconciliation dashboard refreshed every minute. Thresholds are absolute for money: double-charge count must remain $0$, booking success after authorisation at least $98\%$, and unreconciled authorisations older than thirty minutes page immediately. Rollback here means compensation, not undo: query the hotel supplier by idempotency key before any retry, offer equivalent hotels near Marina Bay within the ₹$12{,}000$ nightly cap or refund per fare rules, and never re-charge while the first authorisation is unresolved. The traveller sees one status thread with the payable total unchanged unless they confirm a new option.
+
+### Ninety days to dependable booking
+
+Days 1–30, the travel platform engineer builds typed trip slots and sandbox saga tests, while the payments lead proves tokenised payment and idempotency against injected timeouts; gate: $500$ scripted scenarios pass, including fare expiry and hotel sold-out after flight, with zero duplicate charges. Days 31–60, the product manager launches search, ranking and hold with human-confirmed payment to a limited cohort, and support operations staffs disruption handling; gate: booking success at least $98\%$ after authorisation, support contacts under $0.3$ per booking, refund quotes audited weekly at $100\%$ match to fare rules. Days 61–90, the partnerships engineer adds supplier failover and price-drop monitoring, expanding routes only where API error rate stays under $1\%$; gate: conversion and repeat booking rise without re-price surprises above $2\%$ reaching payment.
+
+### Sources
+
+- [Saga orchestration pattern — AWS Prescriptive Guidance](https://docs.aws.eu/prescriptive-guidance/latest/cloud-design-patterns/saga-orchestration.html)
+- [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629)
+
 ## Rubric and 60–90s closing
 
 Strong: saga/idempotency, re-price gate, total-price transparency, failure injection eval, confirmation before money moves. Weak: LLM calling booking APIs free-form. Closing: "The model converses and ranks; code books. A typed trip object, parallel search with honest total prices, a re-price check before payment, and an idempotent saga that can resume or compensate at any step. That keeps cost near ₹35 per booking while making double charges and wrong-price tickets structurally impossible, not just unlikely."

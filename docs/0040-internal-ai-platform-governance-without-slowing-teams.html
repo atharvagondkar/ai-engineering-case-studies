@@ -4,6 +4,9 @@
 <title>Internal AI Platform: Governance Without Slowing Teams · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="internal-ai-platform-governance-without-slowing-teams">Internal AI Platform: Governance Without Slowing Teams</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Internal AI Platform: Governance Without Slowing Teams</span></nav><div class='page-meta'>AI Engineering Cases · 1,970 words · ~10 min read</div><article><h1 id="internal-ai-platform-governance-without-slowing-teams">Internal AI Platform: Governance Without Slowing Teams</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A 15,000-employee company has <strong>47 teams</strong> building LLM features. Each team picks its own vendor, prompts live in code, nobody can answer "what AI is customer-facing, what data does it touch, what does it cost?" Two near-misses: a team nearly shipped PII to a non-approved vendor; another's agent had write access to production CRM. Objective: a platform + governance model that makes the safe path the fast path — teams ship in days, risk is visible and controlled, spend is attributable. Constraints: platform team of 5; product teams will route around anything slow; regulated business units need stricter controls than internal tools.</p>
@@ -86,12 +89,35 @@
 <h2 id="structure">Structure</h2>
 <p>Paved-road platform (gateway, eval, observability, guardrails as defaults) + risk-tiered governance (light for internal, strict for regulated) + automated policy enforcement in the gateway/CI, not review boards. Governance that requires meetings loses to deadlines; governance encoded in defaults wins.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>47 teams -&gt; model gateway (allowlist/PII/budgets)
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">47 teams</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">model gateway (allowlist/PII/budgets)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">prompt/release registry + eval harness (CI gates)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">observability: cost/quality/latency per team</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">agent tool registry (scoped write approvals)</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">Risk tiers 0-3 set controls + time-to-ship</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">Egress policy: gateway is only path to vendors</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>47 teams -&gt; model gateway (allowlist/PII/budgets)
       -&gt; prompt/release registry + eval harness (CI gates)
       -&gt; observability: cost/quality/latency per team
       -&gt; agent tool registry (scoped write approvals)
 Risk tiers 0-3 set controls + time-to-ship
-Egress policy: gateway is only path to vendors</code></pre>
+Egress policy: gateway is only path to vendors</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="platform-exhibit">Platform exhibit</h3>
 <div class='table-wrap'><table><thead><tr><th>Component</th><th>What teams get</th><th>Governance embedded</th></tr></thead><tbody>
@@ -153,6 +179,19 @@ Payback           spend savings cover most of platform cost;
 <p><strong>How do you classify a borderline app?</strong> Classifier plus telemetry verification; when in doubt tier up for customer-facing, with a fast appeal path measured in days.</p>
 <p><strong>Regulated unit wants its own stack?</strong> Allowed if it meets the same control evidence (logging, eval, egress) via federation; governance is about evidence, not uniformity.</p>
 <p><strong>Prove platform value to CFO?</strong> Spend attribution, unit-cost trend per team, duplication hours returned, incident/near-miss rate — quarterly, against pre-platform baseline.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="sensitivity-savings-cover-most-of-the-platform-adoption-covers-the-rest">Sensitivity: savings cover most of the platform, adoption covers the rest</h3>
+<p>The platform costs $\sim $95$k/month; gateway caching/routing saving $18\%\(of\)$410\(k/month spend is\)$74\(k, leaving a\)$21$k/month gap that duplication and risk must close. The break-even saving rate on spend alone is $95/410 \approx 23.2\%$: if routing to cheaper models and caching deliver $25\%$, the platform pays for itself in cash; if they deliver only $10\%\((\)$41$k), the case rests entirely on the $\sim 2.7$ engineer-years/year of duplicated plumbing returned and on avoiding one $$500$k PII incident — at two near-misses per quarter, even a $10\%$ annual conversion probability to a real incident is $$50$k/year expected value, which does not close a $$54$k/month gap by itself. Adoption is the sharper sensitivity: savings and attribution scale with migrated spend, so if only the top-10 teams migrate and they represent, say, $55\%$ of spend, realised savings fall to $\sim $41$k/month and unattributed spend stays near $13\%\(, not\)&lt;2\%$. Egress enforcement after the 90-day window is therefore an economic control, not just a security one. Team count cuts both ways: at $47$ teams the $5$-person platform team must support $\sim 9$ teams each, feasible only if time-to-first-call is genuinely under an hour and templates exist for RAG/extraction/agent archetypes; if onboarding needs a week of pairing per team, the queue the platform was built to abolish re-forms inside the platform team. Risk-tier mix matters too: if $30\%$ of the $47$ teams turn out to be tier 2–3 rather than mostly tier 0–1, review and red-team capacity, not gateway throughput, becomes the bottleneck and ship times in the tier table slip. Conversely, if AI spend doubles to $$820$k/month, the same $18\%\(saving is\)$148$k and the platform is unambiguously cash-positive — the governance argument gets easier as sprawl grows, which is an argument for building before it does.</p>
+<div class="math-display">\[\text{break-even saving rate} = \frac{95}{410} \approx 23.2\%, \qquad \text{at } 18\%: \$74\text{k saved vs } \$95\text{k cost}\]</div>
+<h3 id="pre-mortem-the-gateway-is-up-the-shadow-stack-is-thriving">Pre-mortem: the gateway is up, the shadow stack is thriving</h3>
+<p>Six months in, gateway dashboards look clean, but a product team under deadline pressure routes around egress policy via a SaaS tool with embedded AI, and customer data flows to a non-approved vendor exactly as in the original near-miss — invisible because it never touches the gateway. Detection: egress/DNS monitoring for known AI vendor endpoints outside the gateway (alert on any new destination), expense and procurement scanning for AI subscriptions, gateway telemetry flagging tier-0 apps emitting PII patterns for reclassification, and unattributed-spend percentage as a headline metric (page the programme, not a person, if it stalls above \(10\%\) after day 90). Rollback here means containment of the bypass: block the egress path, assess what data left, migrate the team with pairing help rather than punishment, and time-box any exception through the executive sponsor with logging. A gateway outage drill belongs in the same plan: multi-AZ, cached config, \(99.95\%\) SLO, and a break-glass direct-vendor path that alarms — because if the paved road closes, teams will build dirt roads.</p>
+<h3 id="30-60-90-operating-plan">30-60-90 operating plan</h3>
+<p>Days 0–30 (Platform lead + Security): gateway with vendor allowlist, PII scan, budgets and attribution; migrate top-10 spend teams with hands-on help; gates are time-to-first-call \(&lt;1\) hour, migrated teams' spend \(100\%\) attributed, and developer satisfaction measured, not assumed. Days 31–60 (Platform + Risk/Compliance): prompt/release registry, eval harness in CI, tier classifier verified against gateway telemetry; gates are tier-0 same-day shipping demonstrated, tier-2 tool-scoping enforced in the registry, and budget alerts firing at \(50/80/100\%\) in a drill. Days 61–90 (CIO sponsor + Platform): 90-day grandfather window closes, egress policy makes the gateway the only vendor path, quarterly CFO report against the pre-platform baseline; gates are unattributed spend \(&lt;2\%\), realised savings tracked against the \(18\%\) assumption, near-miss rate falling, and exceptions all time-boxed and logged. If adoption stalls, fix onboarding before tightening enforcement — order matters.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://owasp.org/projects/top-10-for-large-language-model-applications?tab=example">OWASP Top 10 for Large Language Model Applications</a></li>
+<li><a href="https://www.nist.gov/itl/ai-risk-management-framework">NIST AI Risk Management Framework</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Paved-road platform with governance in defaults — 25 pts</li>
@@ -164,7 +203,7 @@ Payback           spend savings cover most of platform cost;
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Forty-seven teams, nine vendors, $410k a month with 30% unattributed and two near-misses — guidelines will not fix that, and a central team becomes the queue. We build a paved road: one gateway with vendor allowlists, PII scanning and budgets built in; versioned prompts with eval gates; observability and cost attribution by default. Governance is risk-tiered — internal tools ship same-day, regulated decisions get model-risk review — and enforced by the gateway and CI, not meetings. Migrate the top-spend teams first, then close direct vendor egress. Caching and routing savings cover most of the platform cost, duplication and risk reduction close the gap; the real return is that the safe path is the fast path."</p></article><nav class='pager'><a href='0039-incident-response-when-the-ai-goes-wrong-in-production.html'>&larr; Incident Response When the AI Goes Wrong in Production</a><a class='next' href='0041-fde-add-ai-to-our-claims-workflow-vague-ask-hard-deadline.html'>FDE: 'Add AI to Our Claims Workflow' — Vague Ask, Hard Deadline &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#platform-exhibit'>Platform exhibit</a><a class='toc-3' href='#risk-tiered-controls'>Risk-tiered controls</a><a class='toc-3' href='#economics'>Economics</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#platform-exhibit'>Platform exhibit</a><a class='toc-3' href='#risk-tiered-controls'>Risk-tiered controls</a><a class='toc-3' href='#economics'>Economics</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#sensitivity-savings-cover-most-of-the-platform-adoption-covers-the-rest'>Sensitivity: savings cover most of the platform, adoption covers the rest</a><a class='toc-3' href='#pre-mortem-the-gateway-is-up-the-shadow-stack-is-thriving'>Pre-mortem: the gateway is up, the shadow stack is thriving</a><a class='toc-3' href='#30-60-90-operating-plan'>30-60-90 operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

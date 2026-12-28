@@ -87,6 +87,29 @@ Translated-English syntax teaching unnatural phrasing; synthetic test set inflat
 
 Register exhibit: generated replies initially used overly formal pronouns for everyday support chats; native auditors flagged this in 31% of sampled drafts. Adding register-tagged seed examples and a style guide cut the flag rate to 6%, and agent edit distance fell correspondingly — a quality dimension invisible to intent accuracy alone.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### How much trust 200 gold test examples can carry
+
+The gold-only test set is honest but small: at $88\%$ accuracy on $200$ examples the standard error is $\sqrt{0.88 \times 0.12 / 200} \approx 2.3$ points, so the reported climb $76\% \to 86\% \to 90\%$ has overlapping uncertainty at each step even though the direction is corroborated by agent accept rates. To distinguish $86\%$ from $88\%$ reliably would need roughly:
+
+$$n \approx \frac{1.96^2 \times 0.87 \times 0.13}{0.01^2} \approx 4{,}300\ \text{gold examples}$$
+
+for a $\pm1$-point interval, which is exactly why active learning labels should first enlarge the test set for confused intent pairs rather than only feeding training. Synthetic ratio is the next sensitivity: $21$k kept synthetic against $600$ gold training examples upweighted fourfold gives an effective ratio near $1{:}8.75$ gold-to-synthetic. Halving the upweight to $2\times$ moves that to $1{:}17.5$ and, judging by the translation-only ablation at $83\%$ with register complaints, risks style drift for perhaps a point of headline accuracy; doubling synthetic volume instead would mostly duplicate existing phrasings after dedupe, since filtering already discards $27\%$ of generations. Economics flip at low volume: serving saves $\$0.03-\$0.002=\$0.028$ per conversation, or $\$1{,}680$ monthly at $60$k conversations, repaying the roughly $\$800$ data cost in under a month. At $5$k conversations monthly the saving is $\$140$, payback stretches past five months, and the zero-shot frontier pilot — collecting real examples meanwhile — becomes the right recommendation despite its $68\%$ accuracy. The Roman-script slice deserves its own sensitivity line: it is $30\%$ of traffic, so if Roman accuracy slipped back from $87\%$ to $71\%$ while native-script accuracy held at $90\%$, blended accuracy would fall to $0.7 \times 90 + 0.3 \times 71 = 84.3\%$, missing the $88\%$ target while aggregate dashboards still looked respectable.
+
+### Failure drill: fluent, confident, wrong register at scale
+
+Suppose a generation prompt change quietly drops the register-tagged seed examples, and the next monthly model starts addressing users with overly formal pronouns and translated-English sentence structure. Intent accuracy may not move at all, so detection must watch drafting quality directly: native-speaker audit flag rate on sampled drafts rising above $10\%$ (against the improved $6\%$ baseline, and the original $31\%$ failure), agent edit distance on accepted drafts increasing by more than $15\%$ week over week, and draft accept rate falling below $75\%$ from its $81\%$ level. Any two of those three freeze promotion. Rollback restores the previous model version and, just as importantly, the previous dataset snapshot, because the defect lives in the data recipe; the generation prompts are then diffed against the style guide, a fresh $500$-sample native audit is run before retraining, and the incident is recorded in dataset lineage so the contaminated synthetic batch is excluded rather than silently regenerated. A parallel drill covers a new dialect region: if slice accuracy for that region trails the global figure by more than $5$ points, its traffic routes to agents with draft assistance disabled until $200$ regional seeds are collected.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the language lead (a native speaker) curates the $800$ gold examples and style guide while the ML engineer builds the three generation strategies and filters; the gate is filter keep-rate near $73\%$, native audit flag rate under $10\%$, and no synthetic example leaking into the $200$-example test set. Days 31–60, the support operations manager pilots drafted replies with agents on the top intents, engineering reports accuracy separately for native and Roman script, and expansion requires intent accuracy at least $86\%$ on gold test, Roman slice within $4$ points of native, and agent accept rate at least $78\%$. Days 61–90, the annotation coordinator runs the active-learning queue from low-confidence production cases, the ML engineer retrains monthly with shrinking synthetic share, and the phase gate is gold training data doubled, test set enlarged toward $500$ examples for the most confused pairs, and accuracy trending to $90\%$ without register flags rising.
+
+### Sources
+
+- Xue et al., “mT5: A Massively Multilingual Pre-trained Text-to-Text Transformer” — https://arxiv.org/abs/2010.11934
+- Wang et al., “Self-Instruct: Aligning Language Models with Self-Generated Instructions” — https://arxiv.org/abs/2212.10560
+
 ## Rubric and 60–90s closing
 
 Strong: gold anchoring, mixed generation strategies, filtering ablation, gold-only eval, active learning, script/register slices. Weak: translate 50k English examples and train. Closing: "Eight hundred gold examples anchor style and truth; synthetic data generated three ways and filtered hard supplies volume; native speakers audit; and the test set stays purely gold so we cannot fool ourselves. That lifts accuracy ten points for under a thousand dollars, while active learning steadily replaces synthetic with real."

@@ -4,6 +4,9 @@
 <title>Synthetic Training Data for a Rare-Language Task · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="synthetic-training-data-for-a-rare-language-task">Synthetic Training Data for a Rare-Language Task</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Synthetic Training Data for a Rare-Language Task</span></nav><div class='page-meta'>AI Engineering Cases · 1,785 words · ~9 min read</div><article><h1 id="synthetic-training-data-for-a-rare-language-task">Synthetic Training Data for a Rare-Language Task</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Build a support-intent classifier + response drafter for Assamese (or any low-resource language): only 800 labelled examples exist, native-speaker annotators are scarce, base models handle the language poorly. Target: intent accuracy ≥88% across 24 intents, drafted replies acceptable to agents ≥80%. Hypothetical volume 60k conversations/month. Synthetic data is necessary — and must not teach the model a translated-English caricature of the language.</p>
@@ -89,11 +92,37 @@
 <p><strong>Active learning loop:</strong> Production low-confidence cases routed to native-speaker labelling queue (highest value labels); monthly retrain; synthetic share shrinks as gold grows. Dialect/register coverage tracked per intent.</p>
 <p><strong>Cultural/linguistic QA:</strong> Native speakers review generated reply templates for honorifics, idioms, festival/season references; a style guide distilled from corrections feeds generation prompts.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>800 gold Assamese examples (600 train / 200 test)
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">800 gold Assamese examples (600 train / 200 test)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">expand: translate-adapt + paraphrase + scenario gen</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">filter: LID, dedupe, label-consistency, native audit</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="290" text-anchor="middle">fine-tune (gold upweighted)</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="290" text-anchor="middle">eval on gold test only</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="374" text-anchor="middle">Production low-confidence</text>
+<line class="dg-arrow" x1="258" y1="370" x2="306" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">native labelling</text>
+<line class="dg-arrow" x1="554" y1="370" x2="602" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="374" text-anchor="middle">monthly retrain</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>800 gold Assamese examples (600 train / 200 test)
       -&gt; expand: translate-adapt + paraphrase + scenario gen
       -&gt; filter: LID, dedupe, label-consistency, native audit
       -&gt; fine-tune (gold upweighted) -&gt; eval on gold test only
-Production low-confidence -&gt; native labelling -&gt; monthly retrain</code></pre>
+Production low-confidence -&gt; native labelling -&gt; monthly retrain</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Gold data</td><td>800 examples; 600 train / 200 test</td><td>Test SE at 88% accuracy ≈ 2.3 pts — small but honest</td></tr>
@@ -127,10 +156,24 @@ Production low-confidence -&gt; native labelling -&gt; monthly retrain</code></p
 <p><strong>Q: New dialect region launches.</strong> Collect 200 seed examples from region before trusting model; slice metrics by region.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Register exhibit: generated replies initially used overly formal pronouns for everyday support chats; native auditors flagged this in 31% of sampled drafts. Adding register-tagged seed examples and a style guide cut the flag rate to 6%, and agent edit distance fell correspondingly — a quality dimension invisible to intent accuracy alone.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="how-much-trust-200-gold-test-examples-can-carry">How much trust 200 gold test examples can carry</h3>
+<p>The gold-only test set is honest but small: at \(88\%\) accuracy on \(200\) examples the standard error is \(\sqrt{0.88 \times 0.12 / 200} \approx 2.3\) points, so the reported climb \(76\% \to 86\% \to 90\%\) has overlapping uncertainty at each step even though the direction is corroborated by agent accept rates. To distinguish \(86\%\) from \(88\%\) reliably would need roughly:</p>
+<div class="math-display">\[n \approx \frac{1.96^2 \times 0.87 \times 0.13}{0.01^2} \approx 4{,}300\ \text{gold examples}\]</div>
+<p>for a \(\pm1\)-point interval, which is exactly why active learning labels should first enlarge the test set for confused intent pairs rather than only feeding training. Synthetic ratio is the next sensitivity: \(21\)k kept synthetic against \(600\) gold training examples upweighted fourfold gives an effective ratio near \(1{:}8.75\) gold-to-synthetic. Halving the upweight to \(2\times\) moves that to \(1{:}17.5\) and, judging by the translation-only ablation at \(83\%\) with register complaints, risks style drift for perhaps a point of headline accuracy; doubling synthetic volume instead would mostly duplicate existing phrasings after dedupe, since filtering already discards \(27\%\) of generations. Economics flip at low volume: serving saves $$0.03-$0.002=$0.028$ per conversation, or $$1{,}680\(monthly at\)60$k conversations, repaying the roughly $$800$ data cost in under a month. At $5$k conversations monthly the saving is $$140$, payback stretches past five months, and the zero-shot frontier pilot — collecting real examples meanwhile — becomes the right recommendation despite its $68\%$ accuracy. The Roman-script slice deserves its own sensitivity line: it is $30\%$ of traffic, so if Roman accuracy slipped back from $87\%$ to $71\%$ while native-script accuracy held at $90\%$, blended accuracy would fall to $0.7 \times 90 + 0.3 \times 71 = 84.3\%$, missing the $88\%$ target while aggregate dashboards still looked respectable.</p>
+<h3 id="failure-drill-fluent-confident-wrong-register-at-scale">Failure drill: fluent, confident, wrong register at scale</h3>
+<p>Suppose a generation prompt change quietly drops the register-tagged seed examples, and the next monthly model starts addressing users with overly formal pronouns and translated-English sentence structure. Intent accuracy may not move at all, so detection must watch drafting quality directly: native-speaker audit flag rate on sampled drafts rising above \(10\%\) (against the improved \(6\%\) baseline, and the original \(31\%\) failure), agent edit distance on accepted drafts increasing by more than \(15\%\) week over week, and draft accept rate falling below \(75\%\) from its \(81\%\) level. Any two of those three freeze promotion. Rollback restores the previous model version and, just as importantly, the previous dataset snapshot, because the defect lives in the data recipe; the generation prompts are then diffed against the style guide, a fresh \(500\)-sample native audit is run before retraining, and the incident is recorded in dataset lineage so the contaminated synthetic batch is excluded rather than silently regenerated. A parallel drill covers a new dialect region: if slice accuracy for that region trails the global figure by more than \(5\) points, its traffic routes to agents with draft assistance disabled until \(200\) regional seeds are collected.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the language lead (a native speaker) curates the \(800\) gold examples and style guide while the ML engineer builds the three generation strategies and filters; the gate is filter keep-rate near \(73\%\), native audit flag rate under \(10\%\), and no synthetic example leaking into the \(200\)-example test set. Days 31–60, the support operations manager pilots drafted replies with agents on the top intents, engineering reports accuracy separately for native and Roman script, and expansion requires intent accuracy at least \(86\%\) on gold test, Roman slice within \(4\) points of native, and agent accept rate at least \(78\%\). Days 61–90, the annotation coordinator runs the active-learning queue from low-confidence production cases, the ML engineer retrains monthly with shrinking synthetic share, and the phase gate is gold training data doubled, test set enlarged toward \(500\) examples for the most confused pairs, and accuracy trending to \(90\%\) without register flags rising.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Xue et al., “mT5: A Massively Multilingual Pre-trained Text-to-Text Transformer” — https://arxiv.org/abs/2010.11934</li>
+<li>Wang et al., “Self-Instruct: Aligning Language Models with Self-Generated Instructions” — https://arxiv.org/abs/2212.10560</li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: gold anchoring, mixed generation strategies, filtering ablation, gold-only eval, active learning, script/register slices. Weak: translate 50k English examples and train. Closing: "Eight hundred gold examples anchor style and truth; synthetic data generated three ways and filtered hard supplies volume; native speakers audit; and the test set stays purely gold so we cannot fool ourselves. That lifts accuracy ten points for under a thousand dollars, while active learning steadily replaces synthetic with real."</p></article><nav class='pager'><a href='0023-preference-tuning-dpo-rlhf-for-tone-and-helpfulness.html'>&larr; Preference Tuning (DPO/RLHF) for Tone and Helpfulness</a><a class='next' href='0025-continuous-learning-from-user-corrections-safely.html'>Continuous Learning From User Corrections — Safely &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#how-much-trust-200-gold-test-examples-can-carry'>How much trust 200 gold test examples can carry</a><a class='toc-3' href='#failure-drill-fluent-confident-wrong-register-at-scale'>Failure drill: fluent, confident, wrong register at scale</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -94,6 +94,31 @@ Evaluating in aggregate; Roman-script users forced into Devanagari; numbers conv
 
 Script exhibit: a user typing 'mera ration card kab banega' in Roman Hindi receives a Roman-Hindi answer citing the state portal guideline, while the same question in Devanagari receives Devanagari. Retrieval uses both original and transliterated forms, so script choice does not change which guideline is found; eval slices report recall separately for Roman and native script per language.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Per-language maths hides inside the average
+
+Blended cost is $5$M queries at about $\$0.022$, or $\$110{,}000$ monthly. Token inflation makes that average fragile. A $300$-word Hindi answer may need $900$–$1{,}200$ output tokens versus $400$ in English, so if voice and Indic-script share rise, output cost can double for those slices while English dashboards look calm. Suppose $40\%$ voice share grows to $60\%$ and ASR adds $\$0.004$ to those queries; blended cost rises by $0.20\times \$0.004=\$0.0008$ per query, only $\$4{,}000$ monthly. The bigger swing is model routing: small-model handling of top FAQs cutting cost by $35\%$ saves about $\$38{,}500$ a month, but if those FAQs include eligibility thresholds and small-model number errors rise above $0.5\%$ of answers, the saving is not worth a citizen being told the wrong income limit. Route by risk, not just frequency: scheme names and deadlines can go small; income, age and benefit amounts stay on the stronger model with structured-field copying.
+
+$$
+\text{Recall floor: }\min_{\ell\in 12} \text{recall@8}_{\ell}\ge 0.80
+$$
+
+Recall sensitivity decides augmentation. Assamese at $74\%$ recall@8 misses roughly one relevant guideline in four; translating titles and summaries for the four weakest languages costs about $\$8{,}000$ once and lifts Assamese to a hypothetical $83\%$. If Assamese is only $2\%$ of $5$M queries, that is $100{,}000$ queries monthly, and nine points of recall means about $9{,}000$ more queries find the right passage — under a dollar per rescued query in month one, then nearly free. The decision flips if augmentation lifts recall by under three points, staying below the $80\%$ floor; then spend instead on native FAQ packs and BM25 analyser work, and keep the Hindi/English fallback notice. It also flips for Hindi itself: at $90\%$ recall, translated summaries add little and risk stale copies outranking the English original.
+
+### Failure drill: lakh becomes million
+
+A voice user says income is “do lakh,” ASR hears a similar-sounding phrase, retrieval finds the right scheme, but generation converts ₹$2$ lakh into ₹$2$ million in the eligibility sentence. The answer is fluent, cited, and wrong where it matters. Detection must separate number fidelity from general correctness: extract every number in the answer and compare it with structured fields and cited spans; alert if numeric mismatch exceeds $0.2\%$ of sampled answers in any language, or if ASR low-confidence rate for number-bearing utterances exceeds $10\%$. Repeat-back confirmation triggers whenever a spoken amount sits near an eligibility threshold, within $10\%$ of the cutoff. Rollback: disable voice answers for that scheme, force text confirmation of amounts, purge cached answers containing the faulty conversion, and add the exact phrase to per-language regression sets. The language lead for the affected language, not a central team, signs off re-enablement after $300$ native-speaker test queries pass with zero threshold-number errors.
+
+### Ninety days by language, not by launch date
+
+Days 1–30, the multilingual ML lead builds native eval sets of at least $300$ queries per language and the data engineer versions scheme sources with effective dates; gate: recall@8, script appropriateness and number accuracy reported separately for all twelve languages plus Roman Hindi. Days 31–60, language owners for Assamese and Odia ship translated-summary augmentation and glossary fixes, while the voice engineer tunes repeat-back for amounts; gate: every launched language reaches $80\%$ recall@8 or explicitly launches with fallback behaviour and a visible notice. Days 61–90, the product manager enables small-model routing for low-risk FAQs and caches top scheme answers per language; gate: blended cost at or under $\$0.022$ per query, p95 text latency under $3$s, and no language's correctness drops more than one point after routing.
+
+### Sources
+
+- [BGE M3-Embedding: Multi-Lingual, Multi-Functionality, Multi-Granularity Text Embeddings](https://arxiv.org/abs/2402.03216)
+- [Unsupervised Cross-lingual Representation Learning at Scale](https://arxiv.org/abs/1911.02116)
+
 ## Rubric and 60–90s closing
 
 Strong: cross-lingual retrieval rationale, per-language metrics, script mirroring, number fidelity, voice error handling. Weak: "translate to English and back" with aggregate accuracy. Closing: "One multilingual index so a Tamil question retrieves the English guideline directly, answers generated in the user's language and script, numbers copied from structured fields, and a recall floor enforced per language — augmenting only where measurement shows weakness. That serves all twelve languages at about two cents a query without maintaining twelve translated corpora."

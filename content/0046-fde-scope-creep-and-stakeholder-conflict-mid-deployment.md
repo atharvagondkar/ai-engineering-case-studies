@@ -101,6 +101,29 @@ Cloud is not the constraint; sequencing, approvals and stakeholder alignment are
 **Quote discovery reveals pricing data is a mess?** Phase-2 scope becomes data-readiness first; Sales gets honest timeline instead of a broken agent.
 **Team morale under pressure?** Protect buffer, celebrate launch milestone, rotate stakeholder-facing load.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Where the sequencing argument breaks
+
+Capacity is the hard wall: $2$ engineers $\times 3$ weeks $=6$ engineer-weeks, committed work is exactly $6$, and quote generation needs $4$–$6$ weeks plus a $3$–$4$ week security review for pricing data. Sensitivity analysis should attack each number the steering group will challenge. If quote generation were genuinely $2$ weeks — pricing API already documented, discount rules simple — and security review could run in parallel inside existing approvals, absorbing it by trimming the $1$-week buffer and deferring training polish becomes arguable. The exhibit must show why that is not the case: discount-authority rules and a quote eval set are not optional extras, because a wrong quote is a financial commitment. Value sensitivity runs the other way. Sales pain is $140$ reps $\times 6$ hours/week $\times \$55 = \$46{,}200$/week; even $50\%$ automation is about $\$23{,}000$/week. Support containment is worth an assumed $\$180{,}000$/month, roughly $\$41{,}500$/week. If quote automation could credibly capture $80\%$ of rep time — $\$37{,}000$/week — and the support launch date were soft, slipping starts to win on arithmetic. The flip condition can be stated cleanly:
+
+$$\text{slip if } V_{\text{quote}} \times \Delta t > V_{\text{support}} \times \Delta t + C_{\text{credibility}},$$
+
+where $\Delta t$ is the delay and $C_{\text{credibility}}$ prices a missed board-visible date and SOW gates. With the case numbers, four weeks of delay forgoes about $\$166{,}000$ of support value to gain earlier quote value that phase-2 sequencing only postpones, not destroys — that asymmetry is the argument. If reps actually spend $2$ hours a week on quotes, not $6$, quote value falls to about $\$15{,}400$/week gross and even phase 2 should be re-scoped. Measuring rep time in the week-7 discovery sprint is therefore not bureaucracy; it is the number the whole trade rests on.
+
+### Drill: the interim email drafter starts inventing prices
+
+Pre-mortem: the interim win — drafting quote emails from rep-provided numbers — drifts. A rep pastes partial numbers, the agent helpfully completes a total, and a customer receives a price nobody approved. Detection: numeric-consistency checking that every figure in a drafted email appears verbatim in the rep's input, blocking send on mismatch; sampling of $50$ drafts weekly by sales operations, with any invented figure treated as a severity-two incident; and a hard product rule that the drafter has no pricing-system access, verified by tool-permission tests in CI. Rollback: disable the drafting feature flag, notify affected reps, identify sent emails containing unverifiable figures from logs, and let Sales leadership decide customer corrections. Re-enable only with the numeric verifier enforced server-side, not as a prompt instruction. This drill matters because interim wins are where scope creep re-enters wearing a helpful disguise; the boundary — rep numbers in, formatting out, no pricing access — is exactly what security approved.
+
+### 30-60-90 across the launch boundary
+
+**Days 0–30 (owner: FDE).** Protect the week-8 launch: eval hardening, canary, training, runbook, with the $1$-week buffer defended in steering. In parallel, week-7 quote discovery sprint measures actual rep quote time, audits pricing data quality, and pre-registers the security review. Gate: launch gates — containment and CSAT — met without borrowing buffer silently; any buffer consumption reported weekly. **Days 31–60 (owner: sponsor, VP Support, with Head of Sales).** Support agent in production; quote phase 2 scoped from discovery evidence, with eval design for discount rules and a security review already in flight rather than starting cold. Gate: written phase-2 scope, date, and success metric signed by both executives, so the earlier conflict does not replay. **Days 61–90 (owner: vendor account lead).** Build quote generation behind feature flags with pricing-tool permissions scoped per rep authority; canary to one sales region. Gate: quote accuracy on a judged set, zero unauthorised-discount quotes in shadow, and support metrics holding while attention shifts. The quarter ends with both launches owned, sequenced, and measured — and a steering cadence that makes the next demand a sizing exercise instead of a crisis.
+
+### Sources
+
+- [The Scrum Guide](https://scrumguides.org/scrum-guide.html)
+- [NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework)
+
 ## Rubric
 
 - Demands sized in effort/dependency/risk/value — 25 pts

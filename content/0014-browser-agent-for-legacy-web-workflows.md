@@ -89,6 +89,35 @@ Model seeing passwords/OTP seeds; submitting with wrong customer data because fo
 
 Playbook exhibit: an insurer status-check workflow runs 22 verified steps in 38 seconds; when the portal adds a cookie banner, recovery dismisses it, completes the task, and proposes a playbook patch inserting a banner-dismiss step. An ops engineer approves the patch in two minutes, and the next thousand runs take the fast path again.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### The coin-flip maths, and where money stops mattering
+
+A human task costs $11/60\times28\approx$ USD $5.13$. The agent costs about USD $0.80$, so even mediocre completion saves money. At the planned $97\%$ top-workflow completion, rescue is small. If completion falls to the long-tail figure of $88\%$ across all $30{,}000$ monthly tasks, rescue cost becomes $30{,}000\times12\%\times5.13\approx$ USD $18{,}500$, versus USD $7{,}700$ in the exhibit. Net saving falls from about USD $110{,}000$ to roughly USD $99{,}000$ monthly. Annoying, not fatal. The recommendation flips on correctness and step reliability, not on a few points of rescue.
+
+For a $35$-step workflow to reach the $92\%$ completion bar without recovery, per-step success must satisfy $p^{35}=0.92$, so $p\approx99.76\%$. At $99.5\%$ per step, completion is only $0.995^{35}\approx83.9\%$; at $99.8\%$, it is about $93.2\%$. That is why verified playbooks matter: they convert model judgement into checked state transitions. Vision sensitivity also matters. If vision is needed on $60\%$ rather than $20\%$ of steps and model cost triples from USD $0.55$ toward USD $1.65$, task cost approaches USD $1.90$ before rescue. Still cheaper than USD $5.13$, but latency and error risk rise; at that point, repairing selectors or negotiating an API beats celebrating agent generality. Human approval has a price too: if $30\%$ of tasks need a two-minute approval, that is $9{,}000\times2/60\times28=$ USD $8{,}400$ monthly. Acceptable for irreversible submits, wasteful for status checks.
+
+$$p_{\mathrm{required}}=0.92^{1/35}\approx0.9976,\qquad 0.98^{35}\approx0.49$$
+
+### Drill: a dropdown quietly changes its mind
+
+An insurer portal redesign moves “claim type” options and changes the default from “windscreen” to “theft”. Playbook steps still find the field, values appear set, and the agent prepares submissions with the wrong category. Worse, a timeout after submit tempts a retry, risking duplicate claims. Detection relies on pre-submit identifier and field-value verification against the task payload, nightly read-only smoke runs, and production monitors: selector-mismatch rate above $2\%$ for a workflow, recovery-agent use doubling week over week, approval rejection above $5\%$, or any duplicate-submit suspicion. Wrong-action rate on submits has a zero target; one confirmed wrong submission pauses that workflow automatically.
+
+Rollback is deliberately boring. Pause the affected playbook version, route its queue to humans with screenshots and prepared data, and mark in-flight tasks “verify before retry” rather than resubmitting. Re-ground selectors from recorded DOM diffs, add a verification step that reads back every consequential field, and replay golden tasks against recorded pages. Re-enable at $5\%$ of volume with human approval on every submit, then widen only after $500$ consecutive clean completions.
+
+### 30-60-90 days
+
+**Days 1–30 — Automation Lead and Operations Manager.** Record playbooks for the top ten workflows, vault credentials outside the model, and build session recording. Gate: golden-task completion at least $92\%$ on top workflows, zero wrong submits, and every irreversible action approval-gated.
+
+**Days 31–60 — Browser Platform Engineer and Quality Assurance Lead.** Add self-healing proposals, nightly smoke tests and failure taxonomy by site change, data exception, agent error and auth. Gate: median task under $60$ seconds, rescue below $8\%$, and playbook patches reviewed within one business day.
+
+**Days 61–90 — Product Manager, Legal Counsel and Finance Partner.** Expand to the long tail only where volume justifies maintenance, and use task data to prioritise API negotiations. Gate: net saving above USD $80{,}000$ monthly after platform and rescue costs, with no workflow operating against site terms.
+
+### Sources
+
+- [Zhou et al., “WebArena: A Realistic Web Environment for Building Autonomous Agents”](https://arxiv.org/abs/2307.13854)
+- [Playwright documentation, “Introduction”](https://playwright.dev/docs/intro)
+
 ## Rubric and 60–90s closing
 
 Strong: reliability compounding maths, playbook+recovery hybrid, approval tiers, credential isolation, failure taxonomy. Weak: screenshot-clicking agent demo. Closing: "Thirty-five steps at 98% each is a coin flip, so we run verified playbooks first and use the model to recover when pages change — with humans approving irreversible submits and credentials never entering the prompt. That turns eleven-minute manual tasks into 45-second, auditable ones at under a dollar each."

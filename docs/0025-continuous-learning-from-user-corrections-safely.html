@@ -4,6 +4,9 @@
 <title>Continuous Learning From User Corrections — Safely · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="continuous-learning-from-user-corrections-safely">Continuous Learning From User Corrections — Safely</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Continuous Learning From User Corrections — Safely</span></nav><div class='page-meta'>AI Engineering Cases · 1,126 words · ~6 min read</div><article><h1 id="continuous-learning-from-user-corrections-safely">Continuous Learning From User Corrections — Safely</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Your AI feature (drafting, extraction, classification) receives user corrections daily: edited drafts, fixed fields, thumbs-down with comments. Leadership wants "the model learns from every correction". Naively training on raw corrections invites poisoning, privacy leaks, feedback loops and silent regressions. Hypothetical: 1M interactions/month, 6% corrected, quality target +0.5 pt/month improvement with zero safety regressions and full rollback capability.</p>
@@ -90,12 +93,56 @@
 <p><strong>Feedback-loop guard:</strong> Corrections reflect current model errors and user mix; monitor segment coverage so power users' style does not become everyone's default; hold out a never-trained-on evaluation stream from production to measure true improvement; periodically refresh gold data with fresh human labelling independent of corrections.</p>
 <p><strong>Faster, safer channels first:</strong> Retrieval/knowledge updates (new facts into RAG) daily; prompt/config tweaks weekly; weight updates only where behaviour change is needed — many "learning" requests are actually knowledge updates.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>User corrections -&gt; scrub PII -&gt; quality/poison filters
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">User corrections</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">scrub PII</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">quality/poison filters</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">preference pairs + replay buffer (gold history)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">weekly adapter/DPO</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">frozen safety/quality gates</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="290" text-anchor="middle">shadow</text>
+<line class="dg-arrow" x1="184" y1="286" x2="232" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="290" text-anchor="middle">canary 2%</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="290" text-anchor="middle">25%</text>
+<line class="dg-arrow" x1="628" y1="286" x2="676" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="290" text-anchor="middle">100%</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">regression</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">automatic rollback (&lt;15 min)</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">Knowledge fixes</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">RAG update daily (no weight change)</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>User corrections -&gt; scrub PII -&gt; quality/poison filters
       -&gt; preference pairs + replay buffer (gold history)
       -&gt; weekly adapter/DPO -&gt; frozen safety/quality gates
       -&gt; shadow -&gt; canary 2% -&gt; 25% -&gt; 100%
       regression -&gt; automatic rollback (&lt;15 min)
-Knowledge fixes -&gt; RAG update daily (no weight change)</code></pre>
+Knowledge fixes -&gt; RAG update daily (no weight change)</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Corrections volume</td><td>1M × 6%</td><td>60k/month; after filtering ~38k usable</td></tr>
@@ -127,10 +174,24 @@ Knowledge fixes -&gt; RAG update daily (no weight change)</code></pre>
 <p><strong>Q: Corrections contradict each other across segments.</strong> Segment adapters or context-conditioned behaviour; do not average into mush.</p>
 <p><strong>Q: User demands their corrections be deleted.</strong> Dataset lineage identifies affected snapshots; next weekly model excludes them; document policy for already-trained versions.</p>
 <p><strong>Q: Improvement stalls despite corrections.</strong> Error analysis: remaining errors may need knowledge (RAG), capability (bigger model) or UX fixes — corrections diagnose, not only train.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="when-38k-usable-corrections-stop-being-an-asset">When 38k usable corrections stop being an asset</h3>
+<p>The pipeline keeps about \(38\)k of \(60\)k monthly corrections, a \(63\%\) yield. That yield is itself a sensitivity: if filtering tightens so only \(20\)k survive, weekly training sets shrink toward \(5\)k new pairs plus replay, and the observed edit-rate improvement — \(6.0\%\) to \(4.7\%\) over a quarter, roughly \(0.43\) points monthly — would plausibly halve, missing the \(+0.5\)-point monthly quality ambition. Conversely, loosening filters to keep \(55\)k admits the wholesale rewrites and spam the pipeline exists to exclude. Poisoning arithmetic shows why per-category caps matter more than global percentages: \(500\) coordinated corrections are only \(1.3\%\) of \(38\)k usable pairs, negligible in aggregate, but if they concentrate in a niche category contributing \(2{,}000\) pairs monthly they are \(25\%\) of that category's signal, easily enough to teach a brand recommendation or a phrase. The relevant threshold is therefore share-of-category, and a sensible flip rule is:</p>
+<div class="math-display">\[\text{block promotion if any single source cluster} &gt; 5\%\ \text{of a category's new pairs}\]</div>
+<p>Review capacity has its own cliff: sampling \(3\%\) plus flagged \(1\%\) is about \(1{,}500\) reviews monthly, roughly \(50\) reviewer-hours. Raising sampling to \(10\%\) for extra safety costs about \(160\) hours monthly — two full-time reviewers — which flips the economics unless the feature is regulated. Canary statistics bound how fast safety can be proven: at \(2\%\) of \(1\)M interactions, \(20{,}000\) samples give a standard error near \(0.17\) points on edit rate, so a \(0.5\)-point regression is detectable, but a \(0.1\)-point regression in a segment comprising \(5\%\) of traffic rests on only \(1{,}000\) canary samples and is essentially invisible; segment gates must therefore run offline on frozen suites, not rely on canary alone. Finally, if error analysis shows more than about \(70\%\) of corrections are factual-knowledge fixes rather than behaviour, the recommendation flips to retrieval updates only, since daily RAG changes carry none of the training risk.</p>
+<h3 id="pre-mortem-the-marketing-influx-that-retrains-tone">Pre-mortem: the marketing influx that retrains tone</h3>
+<p>The worked incident generalises: a campaign brings \(200\)k new users whose corrections favour informal tone, aggregate quality rises \(0.4\) points, and the enterprise segment quietly loses \(2\) points. Detection thresholds are set before the influx: any segment slice in offline eval dropping more than \(0.5\) points blocks promotion even if the aggregate improves; correction-source concentration alerts fire when new accounts supply more than \(30\%\) of a week's pairs; and style metrics — formality classifier score on enterprise outputs — are tracked as a first-class signal with a \(2\)-point movement paging the on-call. Rollback in this design is boring by intent: the candidate never promotes, the previous adapter keeps serving, and the fix is segment-weighted sampling plus a per-segment tone adapter, re-evaluated through shadow and \(2\%\) canary. If a bad version did reach \(25\%\) canary, automatic rollback triggers on complaint rate or edit rate breaching control limits, restoring the prior version within the stated \(15\) minutes, with the offending dataset snapshot quarantined for lineage review.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the data platform engineer builds correction capture with consent flags, PII scrubbing and per-user caps, while the trust and safety lead defines anomaly rules; the gate is a staging poisoning test — \(500\) coordinated bad corrections — being blocked, plus deletion propagation demonstrated on a synthetic user. Days 31–60, the ML engineer runs the first weekly adapter trainings with the \(1{:}2\) replay mix, the evaluation lead owns frozen safety and segment-slice suites, and promotion beyond shadow requires old-category accuracy within \(0.3\) points and no segment regression beyond \(0.5\) points. Days 61–90, the product manager expands canary \(2\% \to 25\% \to 100\%\) on edit-rate and complaint evidence, operations staffs the roughly \(50\) reviewer-hours monthly, and the phase gate is edit rate trending down at least \(0.3\) points monthly with zero safety-suite regressions and a rollback rehearsal completed inside \(15\) minutes.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Kirkpatrick et al., “Overcoming catastrophic forgetting in neural networks” — https://arxiv.org/abs/1612.00796</li>
+<li>Hubinger et al., “Sleeper Agents: Training Deceptive LLMs that Persist Through Safety Training” — https://arxiv.org/abs/2401.05566</li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: filtering/caps/anti-poisoning, replay against forgetting, slice gates, shadow/canary/rollback, knowledge-vs-behaviour distinction. Weak: "retrain nightly on user edits". Closing: "Corrections are valuable and untrusted: scrub, filter, cap per user, mix with replay data, train weekly, and promote only through frozen safety gates, segment slices and canary traffic with instant rollback. That converts sixty thousand monthly corrections into steady quality gains without letting the loudest users — or attackers — retrain your product."</p></article><nav class='pager'><a href='0024-synthetic-training-data-for-a-rare-language-task.html'>&larr; Synthetic Training Data for a Rare-Language Task</a><a class='next' href='0026-data-pipeline-for-a-rag-corpus-that-stays-clean.html'>Data Pipeline for a RAG Corpus That Stays Clean &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#when-38k-usable-corrections-stop-being-an-asset'>When 38k usable corrections stop being an asset</a><a class='toc-3' href='#pre-mortem-the-marketing-influx-that-retrains-tone'>Pre-mortem: the marketing influx that retrains tone</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

@@ -112,6 +112,29 @@ Tooling is secondary; named ownership, drills and adoption metrics are the deliv
 **Champions burn out?** Rotate, recognise in team metrics, cap office hours; champions are volunteers with day jobs.
 **Renewal asks for discount due to low adoption?** Counter with measured hours saved and adoption trend; offer success-plan milestones instead of price cuts.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Adoption maths: which segment actually carries the renewal?
+
+The funnel is $800$ staff: $304$ never tried, $152$ churned, $96$ occasional, $248$ weekly active ($31\%$). Reaching $65\%$ means $520$ weekly users, a gain of $272$. Sensitivity by segment shows where effort pays. Converting half the never-tried group adds $152$ users; converting half the churned adds only $76$, but churned users are cheaper to win if first-task failure is fixed, because they already know the tool exists. Value per active user is $18$ tasks/week $\times 4.2$ minutes saved $=75.6$ minutes weekly, so
+
+$$V_{\text{week}} = \frac{\text{WAU} \times 18 \times 4.2}{60}\ \text{hours},$$
+
+giving about $313$ hours at $248$ users and $655$ at $520$. Stress the inputs: if tasks per user are really $10$, not $18$, the $65\%$ prize falls to about $364$ hours/week and the renewal case needs quality or intake-cycle arguments alongside. If time saved is $2.5$ minutes rather than $4.2$ — measured on enthusiasts, who may be faster anyway — value at target drops to roughly $390$ hours. The flip point for strategy: if first-task success rises from $74\%$ to $\geq 88\%$ and p95 latency falls below $3.5$ seconds yet WAU stalls near $40\%$, friction was not the binding constraint; manager discouragement or workflow mismatch is, and more engineering is the wrong spend compared with clinic-level change management or a phase-2 integration. Conversely, if the EHR sidebar embed alone converts churned users at high rate, the $61\%$ context-switch complaint was the whole story and champions matter less than placement. Segment-level WAU, not the blended number, tells you which world you are in.
+
+### Drill: handover succeeds on paper, the token expires on a Monday
+
+Pre-mortem: two weeks after FDE departure, the EHR integration token expires during clinic peak; the sidebar assistant fails, staff revert to manual intake, and the part-time admin cannot find the rotation procedure. Detection: synthetic intake task run every $15$ minutes through the real EHR integration, paging the customer admin and vendor escalation path after two consecutive failures; token-expiry monitoring alerting at $14$, $7$, and $2$ days before expiry, because expiry is a calendar event, not a surprise; and WAU dashboard reviewed weekly, where a drop of more than $5$ points week over week triggers investigation before renewal metrics absorb the damage. Rollback and recovery: admin follows the runbook's token-rotation steps — drilled, not just documented — while safe-mode messaging in the sidebar tells staff the assistant is down and manual intake applies, rather than leaving a spinning panel. If rotation fails within one hour, vendor escalation engages under the agreed path. The post-incident check is whether the customer team executed unaided; if the FDE had to rescue, handover acceptance was premature and paired operations resume for the specific gap.
+
+### 30-60-90 toward the renewal review
+
+**Days 0–30 (owner: FDE with customer owner).** Ship EHR sidebar embed, top-2 form extraction fixes, and peak-latency work; launch manager dashboards and $12$ champions. Paired operations: FDE leads weeks 1–2, customer leads week 3, customer solo week 4. Gates: first-task success $\geq 88\%$, p95 $<3.5$ seconds at clinic peak, WAU trending through $45\%$. **Days 31–60 (owner: customer owner, admin running weekly ops).** Two consecutive weekly-ops cycles — eval run, quality sampling, cost report — executed by the customer; one minor prompt or template change shipped solo through eval gate and canary. Gate: incident drill run unaided, WAU at or above $55\%$ or a segmented explanation of the shortfall with a phase-2 proposal. **Days 61–90 (owner: sponsor preparing renewal).** Renewal narrative built on WAU trend and hours saved at observed, not assumed, task rates; RACI signed with named backup owner; champion rotation to prevent burnout. Gate: WAU $\geq 65\%$ or an honest trend-plus-value case. The engagement ends when capability has demonstrably transferred, which is a stricter test than documents delivered.
+
+### Sources
+
+- [HL7 FHIR](https://www.hl7.org/fhir/)
+- [Google SRE Book](https://sre.google/sre-book/table-of-contents/)
+
 ## Rubric
 
 - Adoption funnel segmented with friction quantified — 25 pts

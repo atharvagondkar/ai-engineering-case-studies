@@ -4,6 +4,9 @@
 <title>LLM Deployment: Canary, Shadow and Rollback for Prompts+Models · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="llm-deployment-canary-shadow-and-rollback-for-prompts-models">LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</span></nav><div class='page-meta'>AI Engineering Cases · 881 words · ~4 min read</div><article><h1 id="llm-deployment-canary-shadow-and-rollback-for-prompts-models">LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A support AI handling <strong>1.8M conversations/month</strong> ships prompt/model changes weekly. Last quarter two changes silently degraded resolution rate by 3–4 points for days before anyone noticed; one provider model update changed tone overnight. Objective: a deployment pipeline where every prompt, model, retrieval or tool change is versioned, eval-gated, shadow-tested, canaried with automatic rollback, and attributable in production logs. Constraints: quality is probabilistic (no exact-match tests), human labels lag 48h, changes must ship same-day for incident fixes.</p>
@@ -86,11 +89,40 @@
 <h2 id="structure">Structure</h2>
 <p>Treat the whole AI configuration as a versioned artifact; offline eval gate → shadow (score, don't serve) → canary 1%→10%→50% with sequential statistical monitoring → full, with automatic rollback on guardrail breach. Every production response logs release ID so any metric can be sliced by version.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Release = {prompt, model, params, index, tools} versioned
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">Release = {prompt, model, params, index, tools} versioned</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">offline eval gate</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">shadow 5% (scored, unseen)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="206" text-anchor="middle">canary 1%</text>
+<line class="dg-arrow" x1="258" y1="202" x2="306" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">10%</text>
+<line class="dg-arrow" x1="554" y1="202" x2="602" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="206" text-anchor="middle">50% (sequential test)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">monitor containment/escalation/cost/latency</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">trigger breached</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">config flip rollback (&lt;5 min)</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Release = {prompt, model, params, index, tools} versioned
       -&gt; offline eval gate -&gt; shadow 5% (scored, unseen)
       -&gt; canary 1% -&gt; 10% -&gt; 50% (sequential test)
       -&gt; monitor containment/escalation/cost/latency
-      trigger breached -&gt; config flip rollback (&lt;5 min)</code></pre>
+      trigger breached -&gt; config flip rollback (&lt;5 min)</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="pipeline-exhibit">Pipeline exhibit</h3>
 <div class='table-wrap'><table><thead><tr><th>Stage</th><th>Mechanism</th><th>Gate</th></tr></thead><tbody>
@@ -143,6 +175,19 @@ At 10% canary = 6,000/day -&gt; ~1 day per step. Acceptable.</code></pre>
 <p><strong>Change must ship in 1 hour for an incident?</strong> Expedited lane: shadow gate, 10% canary 30 min, auto-rollback armed, post-hoc full eval within 24h.</p>
 <p><strong>Cost/conversation jumps 30% with quality flat?</strong> Rollback trigger fires; usual cause is context bloat or retry loops in a tool change.</p>
 <p><strong>Who approves releases?</strong> Automated gates approve; humans approve gate <em>changes</em>. Separation prevents deadline pressure eroding thresholds.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="sensitivity-detection-time-is-a-function-of-traffic-and-effect-size">Sensitivity: detection time is a function of traffic and effect size</h3>
+<p>The canary maths generalises brutally. Required sample per arm scales as \(n \propto 1/\delta^2\) for effect size \(\delta\): detecting a \(+2\)-point escalation rise from an \(18\%\) baseline needs \(\sim 6{,}030\) conversations/arm, but detecting \(+1\) point needs roughly \(4\times\) that, \(\sim 24{,}000\)/arm — at a \(10\%\) canary of \(60\)k conversations/day that is \(4\) days, not \(1\). Halving traffic to \(30\)k/day doubles every detection time; a \(1\%\) canary then needs \(20\) days to see a \(2\)-point harm, which is why it only catches catastrophes. Baseline rate matters in the other direction: if escalation were \(8\%\) instead of \(18\%\), detecting \(+2\) points needs \(7.84 \times (0.08 \times 0.92 + 0.10 \times 0.90)/0.0004 \approx 3{,}200\)/arm, nearly twice as fast. CSAT is far weaker than it looks: at \(4\%\) response, a \(10\%\) canary yields \(\sim 240\) CSAT responses/day, so a \(3\)-point CSAT drop is undetectable for weeks — anyone gating rollout on CSAT alone is gating on noise. Shadow pairing is the sensitivity hero precisely because it removes conversation-mix variance: \(5{,}000\) paired comparisons detect \(\sim 2\)-point win-rate shifts that unpaired canary needs \(12{,}000\) conversations for. But shadow has its own flip condition: if judge win-rate and user escalation disagree (shadow \(52\%\), escalation rising), the judge is measuring style, and the pipeline must trust escalation. Judge bias is quantifiable — if the judge comes from the same model family as the candidate and inflates its win-rate by even \(3\) points, the \(\ge 48\%\) shadow gate passes genuinely worse releases. Cost triggers flip fastest of all: a \(+25\%\) cost/conversation rise is detectable within hours at \(1\%\) canary because cost variance per conversation is far lower than escalation variance, which is why safety/economics gates belong to canary and quality gates to shadow.</p>
+<div class="math-display">\[n_{\text{arm}} \approx \frac{(1.96+0.84)^2 \left[p_1(1-p_1)+p_2(1-p_2)\right]}{\delta^2}, \qquad \delta = 0.01 \Rightarrow n \approx 24{,}000\]</div>
+<h3 id="failure-drill-the-friday-prompt-that-degrades-one-language">Failure drill: the Friday prompt that degrades one language</h3>
+<p>A prompt tightening improves English containment but breaks Spanish tool-calling; pooled metrics move \(0.2\) points and look fine while Spanish escalation rises \(6\) points. Detection must be segmented or it does not exist: escalation, tool/schema error rate and guardrail block rate sliced by intent×language×tier per release, alerting when any cell with \(\ge 500\) conversations/day diverges \(&gt;3\) points from control for \(30\) minutes; drift probe on the golden set weekly, paging on \(&gt;1\)-point movement without a release change. Rollback is a config-pointer flip to the previous release in under \(5\) minutes, rehearsed monthly, with the expedited lane audited so it does not become the default path. The drill: inject a deliberately degraded prompt into a \(1\%\) canary in staging-like production slice and verify the segmented alert fires and rollback completes before the \(10\%\) step would have started.</p>
+<h3 id="30-60-90-operating-plan">30-60-90 operating plan</h3>
+<p>Days 0–30 (Platform lead + Support Analytics): release registry, immutable versioning of prompt+model+index+tools, per-release logging; gate is \(100\%\) of production responses carrying a release ID, sliceable in dashboards. Days 31–60 (Eval lead + AI engineers): offline golden/adversarial gates and \(5\%\) shadow scoring; gates are no segment regression \(&gt;1.5\) points offline, shadow win-rate \(\ge 48\%\) with a judge from a different model family, and judge-vs-escalation agreement tracked on every release. Days 61–90 (SRE + Release manager): canary \(1\% \to 10\% \to 50\%\) with sequential monitoring and auto-rollback triggers armed; gates are rollback drill \(&lt;5\) minutes, detection of an injected \(+3\)-point escalation regression within one canary step, and expedited-lane usage \(&lt;20\%\) of releases. A release that cannot be attributed cannot ship — that is the whole programme in one rule.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://sre.google/workbook/canarying-releases/">Canarying releases, Google SRE Workbook</a></li>
+<li><a href="https://arxiv.org/abs/2211.09110">Holistic evaluation of language models (HELM)</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Release unit includes prompt+model+index+tools, pinned versions — 20 pts</li>
@@ -154,7 +199,7 @@ At 10% canary = 6,000/day -&gt; ~1 day per step. Acceptable.</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Two silent degradations happened because changes were unversioned and metrics unattributed. Now every prompt, model, index and tool change ships as one immutable release: offline eval gate, shadow scoring on 5% of live traffic, then canary steps with automatic rollback. The statistics matter — a 1% canary needs ten days to detect a two-point escalation rise, so shadow pairs carry the quality gate and canary carries safety and cost. Rollback is a config flip under five minutes, rehearsed monthly. Provider updates become scheduled migrations through the same pipeline, never surprises."</p></article><nav class='pager'><a href='0036-ai-product-imagery-for-e-commerce-catalogues.html'>&larr; AI Product Imagery for E-Commerce Catalogues</a><a class='next' href='0038-pii-and-privacy-architecture-for-llm-features.html'>PII and Privacy Architecture for LLM Features &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#pipeline-exhibit'>Pipeline exhibit</a><a class='toc-3' href='#statistical-maths-how-fast-can-a-canary-detect-harm'>Statistical maths: how fast can a canary detect harm?</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#pipeline-exhibit'>Pipeline exhibit</a><a class='toc-3' href='#statistical-maths-how-fast-can-a-canary-detect-harm'>Statistical maths: how fast can a canary detect harm?</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#sensitivity-detection-time-is-a-function-of-traffic-and-effect-size'>Sensitivity: detection time is a function of traffic and effect size</a><a class='toc-3' href='#failure-drill-the-friday-prompt-that-degrades-one-language'>Failure drill: the Friday prompt that degrades one language</a><a class='toc-3' href='#30-60-90-operating-plan'>30-60-90 operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

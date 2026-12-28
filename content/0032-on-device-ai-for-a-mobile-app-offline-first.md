@@ -95,6 +95,29 @@ On-device runtime and model format stay cloud-neutral; cloud is distribution, sy
 **Extraction accuracy below bar on dirty nameplates?** Photo-quality guidance in camera UI, multi-frame capture, confidence threshold routing to manual entry — measure field accuracy, not lab OCR.
 **App store review of downloadable model?** Declare it, host on our CDN, no code execution from download — weights only, signed and checksummed.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Sensitivity: decode speed and battery, not cloud price, decide this
+
+Cloud escalation is surprisingly insensitive. At $3$M drafts/day and $\$0.004$ per escalation, moving the escalation rate from $12\%$ to $30\%$ raises cost from $\$1,440$ to $\$3,600$/day — still far below the $\$12,000$/day all-cloud figure, and offline capability is the actual requirement anyway. Escalation would need to approach $100\%$ before cost alone flipped the design, by which point the product promise, not the bill, would have failed. The binding constraints are on the handset. If sustained decode on the 2022-era mid-range SoC is $7$ tok/s rather than $14$ tok/s after thermal throttling, an 80-token draft takes $11.4$s instead of $5.7$s, and the $600$ms first-token experience no longer saves acceptance; below roughly $9$ tok/s the right move flips to the 1B model for drafting (quality $0.71$, but $28$ tok/s) or to template-assisted drafting, reserving the 3B model for summarisation where waiting is tolerable. Battery flips earlier than intuition suggests: $E = 40 \times 6\text{s} \times 3.5\text{W} = 0.23$Wh is $1.6\%$ of a $15$Wh battery, but a heavy user doing $100$ drafts plus background summaries reaches about $3.9\%$, breaching the $3\%$ shift budget — so per-user adaptive caps (shorter drafts after 60 generations, summarisation only while charging or idle) are part of the design, not polish. Storage is the third flip: if low-storage devices are $35\%$ rather than $18\%$ of Android, the $1.8$GB deferred download excludes over a third of the fleet from generative features, and a $0.6$GB 1B tier stops being a fallback and becomes the main product for that segment. RAM headroom is binary: $2.6$GB runtime on a $4$GB device leaves little for the host app, so if OOM kills exceed $0.5\%$ in pilot, context must shrink from $2$k to $1$k tokens before any model change.
+
+$$
+t_{\text{draft}} = \frac{80\ \text{tokens}}{r_{\text{decode}}}, \qquad r_{\text{decode}} < 9\ \text{tok/s} \Rightarrow \text{drop to 1B tier}
+$$
+
+### Failure drill: a model update strands a depot
+
+Scenario: the monthly model update downloads partially at a depot, checksum passes on a truncated-but-valid archive variant, and the app crash-loops on launch for $2,000$ technicians who then cannot open job records at all — worse than losing AI. Detection: crash-free rate by model version (page if a new version is $>0.3$ points below the previous within 2 hours of rollout), model-load failure rate $>0.1\%$, OOM rate $>0.5\%$, and draft-acceptance collapsing below $45\%$ on any device tier. Rollback must not require connectivity the user may not have: keep the previous model version on device until the new one passes a self-test generation, flip the distribution manifest to pin the old version, and make the app degrade to OCR-plus-templates if model loading fails twice. The non-negotiable is that job records and sync never depend on the generative stack being healthy.
+
+### 30-60-90 operating plan
+
+Days 0–30 (Mobile lead + ML engineer): device-lab matrix across the top 40 SoC/RAM combinations; gates are decode $\ge 12$ tok/s sustained for 90s on mid-range Android, OOM $<0.5\%$, and part-number extraction accuracy measured on dirty nameplates, not lab images. Days 31–60 (Field Ops + Support): pilot with $2,000$ technicians stratified by tier; gates are draft acceptance $\ge 60\%$, battery drain $<3\%$/shift at the 90th percentile, and sync-conflict rate with zero silent overwrites of technician edits. Days 61–90 (Release manager + Privacy owner): staged fleet rollout with delta updates; gates are download completion $\ge 95\%$ within a week on Wi-Fi, escalation rate $\le 15\%$, and a passed offline update-rollback drill. If the mid-range tier fails its gate, ship OCR everywhere and generative features only where the hardware earns it.
+
+### Sources
+
+- [GPTQ: accurate post-training quantization for generative pre-trained transformers](https://arxiv.org/abs/2210.17323)
+- [llama.cpp inference engine](https://github.com/ggerganov/llama.cpp)
+
 ## Rubric
 
 - Model size derived from RAM/storage/battery budgets — 25 pts

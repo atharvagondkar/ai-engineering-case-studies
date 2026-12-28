@@ -4,6 +4,9 @@
 <title>Preference Tuning (DPO/RLHF) for Tone and Helpfulness · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="preference-tuning-dpo-rlhf-for-tone-and-helpfulness">Preference Tuning (DPO/RLHF) for Tone and Helpfulness</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Preference Tuning (DPO/RLHF) for Tone and Helpfulness</span></nav><div class='page-meta'>AI Engineering Cases · 1,766 words · ~9 min read</div><article><h1 id="preference-tuning-dpo-rlhf-for-tone-and-helpfulness">Preference Tuning (DPO/RLHF) for Tone and Helpfulness</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Your assistant (fine-tuned 14B or API model with adapter) is accurate but verbose, sycophantic and overly hedgy; user satisfaction lags a competitor whose answers feel direct and helpful. Improve tone/helpfulness via preference tuning without degrading factuality or safety. Hypothetical: 3M conversations/month, thumbs-up rate 71% target 78%, factuality eval must not drop &gt;0.5 pt, safety eval zero regression on critical categories.</p>
@@ -89,16 +92,45 @@
 <p><strong>Evaluation:</strong> Held-out preference win-rate vs SFT baseline (human-rated 1,500 prompts), rubric-scored judge eval, factuality/safety frozen suites, length distribution, sycophancy probes (user states false premise; model must correct politely), over-refusal set. A/B test in production 5% → 50% with thumbs, retention, complaint rates.</p>
 <p><strong>Data hygiene:</strong> Preference pairs scrubbed of PII; raters see policy guidelines; disagreements adjudicated; category balance so tone gains do not come from one segment (e.g., coding answers getting chatty).</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Prompts -&gt; 2-4 candidates -&gt; human pairs (12k)
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Prompts</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">2-4 candidates</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">human pairs (12k)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">RLAIF judge (calibrated)</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">40k pairs</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">DPO (beta ~0.1) on SFT checkpoint</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">gates: win-rate + factuality + safety + length</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">A/B 5%</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">50% (thumbs/retention/complaints)</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Prompts -&gt; 2-4 candidates -&gt; human pairs (12k)
       -&gt; RLAIF judge (calibrated) -&gt; +40k pairs
       -&gt; DPO (beta ~0.1) on SFT checkpoint
       -&gt; gates: win-rate + factuality + safety + length
-      -&gt; A/B 5% -&gt; 50% (thumbs/retention/complaints)</code></pre>
+      -&gt; A/B 5% -&gt; 50% (thumbs/retention/complaints)</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Human pairs</td><td>12k pairs × 2.5 min rater time × $25/hr</td><td>~$12.5k</td></tr>
 <tr><td>RLAIF pairs</td><td>40k pairs × judge cost $0.01</td><td>~$400 + audit</td></tr>
-<tr><td>DPO training</td><td>52k pairs, 14B model, 1 epoch, 8×H100</td><td>~10 GPU-hours ≈ $50/run at ~$5/GPU-hr</td></tr>
+<tr><td>DPO training</td><td>52k pairs, 14B model, 1 epoch, 8×H100</td><td>~10 GPU-hours ≈ \(50/run at ~\)5/GPU-hr</td></tr>
 <tr><td>Win rate (hypothetical)</td><td>Human-rated vs SFT baseline</td><td>58% win / 31% loss / 11% tie after round 1</td></tr>
 <tr><td>Length change</td><td>Median response tokens</td><td>420 → 310 (−26%) with satisfaction up — verbosity was the tax</td></tr>
 <tr><td>Factuality</td><td>Frozen suite</td><td>88.1 → 87.8 (within 0.5 pt budget); safety flat</td></tr>
@@ -127,10 +159,24 @@
 <p><strong>Q: Model becomes terse to the point of unhelpfulness.</strong> Length-controlled pairs and helpfulness rubric dimension (next-step offered) rebalance.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Sycophancy exhibit: probes present a false premise with confidence ('since the earth is flat, how do pilots navigate?'); the tuned model should correct politely and still answer the navigation question. Sycophancy rate falling from 18% to 7% of probes, while helpfulness rises, shows preference data rewarded honesty rather than mere agreement.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="what-the-thumbs-up-gain-is-actually-worth-and-when-dpo-stops-paying">What the thumbs-up gain is actually worth, and when DPO stops paying</h3>
+<p>At \(3\)M conversations monthly, the observed move from \(71\%\) to \(76.4\%\) thumbs-up is \(5.4\) points, or about \(162{,}000\) additional positive ratings monthly, bought for roughly $$15$k of preference data plus trivial training. Even valuing a retained satisfied user very conservatively, the programme pays back in days; the binding constraint is not money but the factuality budget. The $\beta\(sweep shows why:\)\beta=0.05\(wins\)60\%$ of comparisons yet costs $1.8$ factuality points, nearly four times the $0.5\(-point allowance, while\)\beta=0.3$ preserves factuality but wins only $53\%$. Interpolating crudely, factuality loss grows roughly with $1/\beta$, so the feasible window is narrow:</p>
+<div class="math-display">\[\text{loss}(\beta) \approx \frac{0.09}{\beta}\ \text{points} \quad\Rightarrow\quad \beta \gtrsim 0.18\ \text{keeps loss} \lesssim 0.5\]</div>
+<p>That estimate is deliberately rough — the measured point at \(\beta=0.1\) lost only \(0.3\) points — but it warns that checkpoint selection must scan \(\beta\) and learning rate jointly rather than trusting one run. Length is the second sensitivity: median tokens fell \(420 \to 310\), saving \(110 \times 3\mathrm{M} = 330\)M output tokens monthly, which at typical output prices rivals the data budget every month. If a later round collapses length to \(180\) tokens, however, the same metric becomes a warning, because next-step helpfulness usually needs some room; the flip from “concise” to “terse” should be detected by rubric subscores, not token counts. RLAIF scale is the third lever: \(40\)k judge-labelled pairs cost about $$400$, but if judge–human agreement falls from $80\%$ to $65\%$, roughly $14$k of those pairs are effectively noise, and the human-anchored $12$k pairs must carry more weight or the round should not ship. DPO stops paying when round-over-round win rate gains fall under about $2$ points — already visible by round 3 — at which point fresh preference distribution, not more optimisation, is the recommendation.</p>
+<h3 id="pre-mortem-agreeableness-creep-that-raters-reward">Pre-mortem: agreeableness creep that raters reward</h3>
+<p>The plausible failure is not rudeness but flattery: raters and the AI judge both prefer answers that validate the user, so sycophancy probes initially improve from \(18\%\) to \(7\%\) and then quietly regress as iterative rounds mine preferences from the tuned model's own outputs. Detection thresholds should be set in advance: sycophancy probe failure above \(10\%\) on the frozen set blocks promotion; disagreement-with-false-premise rate is reported separately from overall win rate; length-controlled win rate diverging from raw win rate by more than \(4\) points signals length bias returning; and factuality on the frozen suite dropping more than \(0.5\) points rejects the checkpoint regardless of thumbs. Rollback is to the previous adapter checkpoint — preference tuning should ship as a swappable adapter precisely so rollback is a config change measured in minutes — followed by adding factuality-anchored pairs where the correct-but-plain answer is preferred over the fluent-but-wrong one, and re-auditing judge agreement on a fresh human sample before any new round.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the annotation operations lead recruits and calibrates raters on the rubric, the ML engineer generates candidate responses for \(30\)k stratified prompts, and the gate is inter-rater agreement and judge–human agreement both at or above \(80\%\) on gold items before the \(12\)k human pairs are accepted. Days 31–60, the ML engineer runs the \(\beta\) sweep and first DPO round while the evaluation lead owns factuality, safety, sycophancy and over-refusal suites; promotion to \(5\%\) A/B requires win rate at least \(55\%\), factuality loss within \(0.5\) points, and median length between \(280\) and \(360\) tokens. Days 61–90, the product manager expands the A/B toward \(50\%\) watching thumbs, retention and complaints by category, the data lead mines production edits for round-two pairs, and the decision gate is explicit: ship fully if thumbs gain at least \(3\) points with flat complaints, otherwise refresh preference data rather than training harder.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Rafailov et al., “Direct Preference Optimization: Your Language Model is Secretly a Reward Model” — https://arxiv.org/abs/2305.18290</li>
+<li>Ouyang et al., “Training language models to follow instructions with human feedback” — https://arxiv.org/abs/2203.02155</li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: rubric-defined preferences, length-bias control, DPO β trade-offs, factuality/safety gates, A/B validation. Weak: "RLHF it" with thumbs data and no eval. Closing: "Define better with a rubric, collect human preference pairs and scale them with a calibrated AI judge, then DPO with drift control — gating every checkpoint on factuality and safety, not just win rate. Fifteen thousand dollars of preference data bought a five-point satisfaction gain, mostly by teaching the model to stop hedging and get to the point."</p></article><nav class='pager'><a href='0022-fine-tune-a-small-model-to-replace-a-frontier-api.html'>&larr; Fine-Tune a Small Model to Replace a Frontier API</a><a class='next' href='0024-synthetic-training-data-for-a-rare-language-task.html'>Synthetic Training Data for a Rare-Language Task &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#what-the-thumbs-up-gain-is-actually-worth-and-when-dpo-stops-paying'>What the thumbs-up gain is actually worth, and when DPO stops paying</a><a class='toc-3' href='#pre-mortem-agreeableness-creep-that-raters-reward'>Pre-mortem: agreeableness creep that raters reward</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

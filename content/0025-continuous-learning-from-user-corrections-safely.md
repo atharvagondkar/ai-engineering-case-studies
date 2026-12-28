@@ -86,6 +86,29 @@ Training on raw edits containing PII/secrets; power-user style capture; coordina
 **Q: User demands their corrections be deleted.** Dataset lineage identifies affected snapshots; next weekly model excludes them; document policy for already-trained versions.
 **Q: Improvement stalls despite corrections.** Error analysis: remaining errors may need knowledge (RAG), capability (bigger model) or UX fixes — corrections diagnose, not only train.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### When 38k usable corrections stop being an asset
+
+The pipeline keeps about $38$k of $60$k monthly corrections, a $63\%$ yield. That yield is itself a sensitivity: if filtering tightens so only $20$k survive, weekly training sets shrink toward $5$k new pairs plus replay, and the observed edit-rate improvement — $6.0\%$ to $4.7\%$ over a quarter, roughly $0.43$ points monthly — would plausibly halve, missing the $+0.5$-point monthly quality ambition. Conversely, loosening filters to keep $55$k admits the wholesale rewrites and spam the pipeline exists to exclude. Poisoning arithmetic shows why per-category caps matter more than global percentages: $500$ coordinated corrections are only $1.3\%$ of $38$k usable pairs, negligible in aggregate, but if they concentrate in a niche category contributing $2{,}000$ pairs monthly they are $25\%$ of that category's signal, easily enough to teach a brand recommendation or a phrase. The relevant threshold is therefore share-of-category, and a sensible flip rule is:
+
+$$\text{block promotion if any single source cluster} > 5\%\ \text{of a category's new pairs}$$
+
+Review capacity has its own cliff: sampling $3\%$ plus flagged $1\%$ is about $1{,}500$ reviews monthly, roughly $50$ reviewer-hours. Raising sampling to $10\%$ for extra safety costs about $160$ hours monthly — two full-time reviewers — which flips the economics unless the feature is regulated. Canary statistics bound how fast safety can be proven: at $2\%$ of $1$M interactions, $20{,}000$ samples give a standard error near $0.17$ points on edit rate, so a $0.5$-point regression is detectable, but a $0.1$-point regression in a segment comprising $5\%$ of traffic rests on only $1{,}000$ canary samples and is essentially invisible; segment gates must therefore run offline on frozen suites, not rely on canary alone. Finally, if error analysis shows more than about $70\%$ of corrections are factual-knowledge fixes rather than behaviour, the recommendation flips to retrieval updates only, since daily RAG changes carry none of the training risk.
+
+### Pre-mortem: the marketing influx that retrains tone
+
+The worked incident generalises: a campaign brings $200$k new users whose corrections favour informal tone, aggregate quality rises $0.4$ points, and the enterprise segment quietly loses $2$ points. Detection thresholds are set before the influx: any segment slice in offline eval dropping more than $0.5$ points blocks promotion even if the aggregate improves; correction-source concentration alerts fire when new accounts supply more than $30\%$ of a week's pairs; and style metrics — formality classifier score on enterprise outputs — are tracked as a first-class signal with a $2$-point movement paging the on-call. Rollback in this design is boring by intent: the candidate never promotes, the previous adapter keeps serving, and the fix is segment-weighted sampling plus a per-segment tone adapter, re-evaluated through shadow and $2\%$ canary. If a bad version did reach $25\%$ canary, automatic rollback triggers on complaint rate or edit rate breaching control limits, restoring the prior version within the stated $15$ minutes, with the offending dataset snapshot quarantined for lineage review.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the data platform engineer builds correction capture with consent flags, PII scrubbing and per-user caps, while the trust and safety lead defines anomaly rules; the gate is a staging poisoning test — $500$ coordinated bad corrections — being blocked, plus deletion propagation demonstrated on a synthetic user. Days 31–60, the ML engineer runs the first weekly adapter trainings with the $1{:}2$ replay mix, the evaluation lead owns frozen safety and segment-slice suites, and promotion beyond shadow requires old-category accuracy within $0.3$ points and no segment regression beyond $0.5$ points. Days 61–90, the product manager expands canary $2\% \to 25\% \to 100\%$ on edit-rate and complaint evidence, operations staffs the roughly $50$ reviewer-hours monthly, and the phase gate is edit rate trending down at least $0.3$ points monthly with zero safety-suite regressions and a rollback rehearsal completed inside $15$ minutes.
+
+### Sources
+
+- Kirkpatrick et al., “Overcoming catastrophic forgetting in neural networks” — https://arxiv.org/abs/1612.00796
+- Hubinger et al., “Sleeper Agents: Training Deceptive LLMs that Persist Through Safety Training” — https://arxiv.org/abs/2401.05566
+
 ## Rubric and 60–90s closing
 
 Strong: filtering/caps/anti-poisoning, replay against forgetting, slice gates, shadow/canary/rollback, knowledge-vs-behaviour distinction. Weak: "retrain nightly on user edits". Closing: "Corrections are valuable and untrusted: scrub, filter, cap per user, mix with replay data, train weekly, and promote only through frozen safety gates, segment slices and canary traffic with instant rollback. That converts sixty thousand monthly corrections into steady quality gains without letting the loudest users — or attackers — retrain your product."

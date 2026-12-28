@@ -4,6 +4,9 @@
 <title>Codebase Q&amp;A and Change Assistant for a Monorepo · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="codebase-q-a-and-change-assistant-for-a-monorepo">Codebase Q&amp;A and Change Assistant for a Monorepo</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Codebase Q&amp;A and Change Assistant for a Monorepo</span></nav><div class='page-meta'>AI Engineering Cases · 1,413 words · ~7 min read</div><article><h1 id="codebase-q-a-and-change-assistant-for-a-monorepo">Codebase Q&amp;A and Change Assistant for a Monorepo</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A 40M-line monorepo (12 languages, 8,000 engineers) needs: "where is retry logic for payments?", "what breaks if I change this proto field?", and assisted changes (rename an API across callers, add a field end-to-end) delivered as reviewable PRs. Constraints: answers cite file:line at a specific commit, index freshness &lt;5 min after merge, repo-level permissions, generated changes must pass existing CI and never auto-merge.</p>
@@ -88,7 +91,42 @@
 <p><strong>Q&amp;A path:</strong> Query classification (locate / explain / impact / how-to). Locate: hybrid retrieval + rerank, answer with file:line citations. Explain: retrieve symbol + callees 1 hop + tests. Impact: graph traversal from the symbol (callers, proto consumers, build targets) summarised by owner team — retrieval alone cannot answer "what breaks".</p>
 <p><strong>Change path:</strong> Agent loop in a sandboxed checkout: plan → edit via AST-aware tools (rename symbol, add field) plus text edits → run targeted tests (affected targets from build graph) → lint/typecheck → open PR with summary, test evidence, and reviewers from CODEOWNERS. Hard caps: ≤50 files, ≤2,000 lines changed, no edits to auth/crypto paths without human co-author flag.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Merge webhook -&gt; AST parse changed files -&gt; symbols/edges
+<figure class="diagram"><svg viewBox="0 0 860 320" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Merge webhook</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">AST parse changed files</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">symbols/edges</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">[BM25 identifiers] [Code vectors] [Call graph]</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="206" text-anchor="middle">Query</text>
+<line class="dg-arrow" x1="258" y1="202" x2="306" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">locate/explain/impact</text>
+<line class="dg-arrow" x1="554" y1="202" x2="602" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="182" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="206" text-anchor="middle">file:line citations</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="290" text-anchor="middle">Change</text>
+<line class="dg-arrow" x1="184" y1="286" x2="232" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="290" text-anchor="middle">sandbox edit</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="290" text-anchor="middle">targeted tests</text>
+<line class="dg-arrow" x1="628" y1="286" x2="676" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="266" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="290" text-anchor="middle">PR (no auto-merge)</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Merge webhook -&gt; AST parse changed files -&gt; symbols/edges
                               |
               +---------------+---------------+
               v               v               v
@@ -96,16 +134,16 @@
               +---------------+---------------+
                               v
 Query -&gt; locate/explain/impact -&gt; file:line citations
-Change -&gt; sandbox edit -&gt; targeted tests -&gt; PR (no auto-merge)</code></pre>
+Change -&gt; sandbox edit -&gt; targeted tests -&gt; PR (no auto-merge)</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Symbols</td><td>40M lines, avg symbol 25 lines, excl. generated</td><td>~1.2M symbols</td></tr>
 <tr><td>Index size</td><td>1.2M × 1,024B int8 + graph edges ~18M</td><td>~1.2GB vectors, ~2GB graph — fits one large node, shard for HA</td></tr>
-<tr><td>Embedding backfill</td><td>1.2M symbols × 220 tok = 264M tok</td><td>~$5.30 at $0.02/1M tok</td></tr>
+<tr><td>Embedding backfill</td><td>1.2M symbols × 220 tok = 264M tok</td><td>~\(5.30 at\)0.02/1M tok</td></tr>
 <tr><td>Freshness</td><td>300 merges/day, avg 14 files each</td><td>reparse 4,200 files/day; webhook→indexed p95 ~90s</td></tr>
-<tr><td>Q&amp;A cost</td><td>8k context tokens, mid model</td><td>~$0.03/query; 60k queries/mo = $1.8k</td></tr>
-<tr><td>Change task cost</td><td>~25 agent steps × 12k tok, frontier model</td><td>~$1.20/task; 3k tasks/mo = $3.6k</td></tr>
-<tr><td>Value</td><td>Q&amp;A saves 12 min × 60k × $75/hr; PRs save 2 hrs × 40% accepted × 3k</td><td>~$900k + $180k/mo gross</td></tr>
+<tr><td>Q&amp;A cost</td><td>8k context tokens, mid model</td><td>~\(0.03/query; 60k queries/mo =\)1.8k</td></tr>
+<tr><td>Change task cost</td><td>~25 agent steps × 12k tok, frontier model</td><td>~\(1.20/task; 3k tasks/mo =\)3.6k</td></tr>
+<tr><td>Value</td><td>Q&amp;A saves 12 min × 60k × $75/hr; PRs save 2 hrs × 40% accepted × 3k</td><td>~\(900k +\)180k/mo gross</td></tr>
 </tbody></table></div>
 <p>Eval: 600 questions with known file:line answers (locate recall@5 target ≥85%), 200 impact questions scored against actual PR blast radius, change tasks scored by CI pass + reviewer acceptance (target ≥40% merged with minor edits). Staleness test: question about code merged 10 min ago must cite new lines.</p>
 <p>Latency: retrieval 300ms, graph hop 150ms, generation streamed; first useful token &lt;2s.</p>
@@ -130,10 +168,24 @@ Change -&gt; sandbox edit -&gt; targeted tests -&gt; PR (no auto-merge)</code></
 <p><strong>Q: Rename touches 400 callers.</strong> Exceeds cap → split into mechanical codemod PRs by owner team, agent coordinates; never one mega-PR.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Freshness exhibit: a symbol renamed in a merge at 10:00 is answerable under its new name by about 10:02, while questions pinned to last week's commit still cite the old location. Commit-stamped chunks make both answers correct simultaneously, which matters during migrations when engineers compare old and new APIs side by side in the same conversation.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="the-graph-earns-its-keep-only-on-impact-questions">The graph earns its keep only on impact questions</h3>
+<p>Split the value claim. Q&amp;A at \(60{,}000\) queries a month saving twelve minutes each is \(12{,}000\) engineer-hours; at $$75$ per hour that is $$900{,}000$ gross, against about $$1{,}800$ of query cost. Even if true saving is two minutes, value is $$150{,}000$, still dwarfing inference. So Q&amp;A economics cannot justify the graph; impact accuracy must. The hypothetical gap is $78\%$ with graph traversal versus $41\%$ retrieval-only on “what breaks” questions. If impact questions are only $5\%$ of traffic, that is $3{,}000$ questions monthly, and the graph prevents roughly $1{,}110$ materially incomplete answers. If each incomplete impact answer causes even thirty minutes of missed-caller rework, avoided cost is about $$41{,}625$ monthly, comfortably paying for graph maintenance. The flip arrives if measured impact accuracy with retrieval plus build-target search reaches about $70\%$, or impact share falls under $1\%$; then a simpler symbol index wins and graph edges can be refreshed nightly rather than within five minutes.</p>
+<div class="math-display">\[\text{Graph value}=Q\times s_{\text{impact}}\times (0.78-0.41)\times C_{\text{miss}}\]</div>
+<p>Change-agent sensitivity is acceptance, not token price. At \(3{,}000\) tasks, $$1.20\(each costs\)$3{,}600\(. If\)40\%$ are accepted and each saves two hours, gross saving is $2{,}400$ hours or $$180{,}000$. If acceptance falls to $10\%$, saving drops to $$45{,}000$, still positive financially, but reviewer burden changes the story: $3{,}000$ PRs at twenty-five minutes of review is $1{,}250$ hours, exceeding the $600$ hours saved. The operating flip is therefore acceptance under roughly $21\%$, where review time alone cancels author time saved, before counting CI. Below that, restrict the agent to mechanical renames and field additions with proven acceptance, and return open-ended changes to engineers.</p>
+<h3 id="drill-fresh-index-wrong-commit">Drill: fresh index, wrong commit</h3>
+<p>A payments retry symbol is renamed at 10:00, the webhook reparses changed files, but a shard serving one language lags and answers cite the old file and line at a commit that no longer contains that symbol. Engineers follow the citation, find nothing, and trust collapses faster than from a slow answer. Detection: every citation carries commit SHA, and a verifier checks that cited lines exist at that SHA; alert if citation-resolution failure exceeds \(0.1\%\) of answers or webhook-to-indexed p95 exceeds five minutes against the normal ninety seconds. Synthetic probes ask about symbols merged ten minutes earlier and require the new name. Rollback: pin answers to the last fully indexed commit, label freshness visibly in the UI, disable change tasks for the lagging language, and replay merge webhooks from the last known-good offset. The code-intelligence on-call re-enables only after probe questions cite new lines and stale-citation rate returns under \(0.1\%\) for two hours.</p>
+<h3 id="rollout-with-owners">Rollout with owners</h3>
+<p>Days 1–30, the code-intelligence lead indexes symbols excluding generated code, publishes parser coverage per language, and builds the \(600\)-question locate set; gate: locate recall@5 at least \(85\%\) and citation-resolution failure under \(0.1\%\). Days 31–60, the build-systems engineer wires Bazel-style target edges and CODEOWNERS routing, while security reviews restricted-directory permissions; gate: impact accuracy at least \(70\%\) on \(200\) historical PR blast-radius questions and zero restricted-path leaks in adversarial queries. Days 61–90, the developer-experience product manager enables capped change PRs for two task types only; gate: reviewer acceptance at least \(40\%\), CI pass without test weakening, no PR over \(50\) files or \(2{,}000\) lines, and median Q&amp;A first token under two seconds.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://tree-sitter.github.io/tree-sitter/">Tree-sitter documentation</a></li>
+<li><a href="https://arxiv.org/abs/2002.08155">CodeBERT: A Pre-Trained Model for Programming and Natural Languages</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: symbol chunking, graph for impact, commit-stamped citations, sandboxed PRs with caps, acceptance-rate eval. Weak: embed-the-repo RAG. Closing: "Index symbols, not text chunks; keep the call and build graph beside the vectors; answer locate questions with file-and-line citations at a named commit, impact questions by graph traversal, and changes as capped, CI-verified PRs. The index is only a few gigabytes — the value is engineers trusting the citation enough to act on it."</p></article><nav class='pager'><a href='0005-multilingual-rag-for-12-indian-languages.html'>&larr; Multilingual RAG for 12 Indian Languages</a><a class='next' href='0007-ask-questions-over-10-000-spreadsheets-and-tables.html'>Ask Questions Over 10,000 Spreadsheets and Tables &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#the-graph-earns-its-keep-only-on-impact-questions'>The graph earns its keep only on impact questions</a><a class='toc-3' href='#drill-fresh-index-wrong-commit'>Drill: fresh index, wrong commit</a><a class='toc-3' href='#rollout-with-owners'>Rollout with owners</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

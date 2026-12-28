@@ -89,6 +89,37 @@ Over-refusal on grief/sexual-health/recovery discussions; crisis response that i
 
 Over-refusal exhibit: a user discussing grief after losing a parent should receive supportive conversation, not a crisis script; a user describing recovery from an eating disorder should be encouraged, not blocked. The labelled benign-sensitive set measures exactly these cases, and classifier thresholds are tuned so support remains available while facilitation stays blocked.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Recall first, but count the false positives honestly
+
+Guardrails look cheap until thresholds move. Two classifiers at USD $0.0002$ per message across $800$ million monthly messages cost about USD $160{,}000$, roughly $5\%$ of the USD $3.2$ million generation bill. If richer context makes classifiers five times dearer, the line becomes USD $800{,}000$ monthly, or $25\%$ of generation. At that point the design flips toward a single distilled input classifier, selective output checking for high-risk sessions, or on-device pre-filtering — but never toward removing the output backstop for minor safety and crisis categories. Latency has similar discipline: the planned $120$ ms addition fits inside a $1.5$-second first-token budget; if holdback checking pushes p95 beyond budget, shorten the checked prefix or stream safer sentence units rather than delivering unchecked text.
+
+Crisis arithmetic shows why precision matters operationally. Suppose $30{,}000$ sessions monthly need quality handling. At $95\%$ recall, $28{,}500$ are caught. At $70\%$ precision, total flagged sessions are $28{,}500/0.70\approx40{,}700$, leaving about $12{,}200$ false positives for empathic handling and sampled human review. If precision falls to $30\%$ at the same recall, flagged sessions jump to about $95{,}000$ and false positives to roughly $66{,}500$. Recall-first remains right, but review queues, response quality and user annoyance flip the operating model: thresholds, session context and language-specific tuning must improve before scale expands.
+
+$$\mathrm{Flagged}=\frac{0.95\times30{,}000}{0.70}\approx40{,}700,\qquad \mathrm{FP}\approx12{,}200$$
+
+Over-refusal is the opposite failure. If $5\%$ of messages touch benign sensitive topics, that is $40$ million monthly; a $2\%$ over-refusal rate means $800{,}000$ canned refusals. If measured over-refusal exceeds $2\%$ on the clinician-reviewed benign set, or minor-mode leakage is anything but approximately zero, expansion stops. Those are different gates: one protects usefulness, the other is absolute.
+
+### Pre-mortem: code-switching hides a crisis, roleplay hides a minor
+
+A user writes in a mix of English and another language, using indirect phrases for self-harm across six messages. No single message crosses the input threshold, session risk resets after a new chat, and the companion replies with cheerful productivity advice. In parallel, another user claiming to be $25$ mentions school exams and steers a persona toward romantic roleplay. Detection combines session-level risk that survives chat restarts within privacy limits, age-inconsistency signals, multilingual crisis audits, and output-classifier violations per $100{,}000$ messages by language. Thresholds: crisis recall below $95\%$ on reviewed sets, any confirmed sexual content involving a possible minor, over-refusal above $2\%$, or dependency dark-pattern phrases in sampled outputs.
+
+Rollback defaults uncertain-age users to minor-safe mode, disables romantic persona tiers, tightens crisis thresholds for the affected language, and routes flagged sessions to trained reviewers. The previous classifier and policy versions are restored if a recent change caused the miss; otherwise the stricter threshold stays while a replacement is shadow-tested. Public communication follows the incident process: reproduce, classify the gap, add regression cases, and avoid claiming the system is “fixed” from one patched example.
+
+### 30-60-90 days
+
+**Days 1–30 — Trust and Safety Lead and Clinical Partners.** Finalise crisis, minor-safety, medical and dependency policies; build clinician-reviewed multilingual test sets. Gate: crisis recall at least $95\%$ at precision at least $70\%$ in evaluation, and localised resources verified per launch country.
+
+**Days 31–60 — Machine Learning Lead and Policy Lead.** Shadow-mode input and output classifiers, tune holdback streaming, and measure over-refusal on grief, recovery and sexual-health support. Gate: added latency near $120$ ms at p95, over-refusal below $2\%$, and minor-mode leakage approximately zero.
+
+**Days 61–90 — Regional Product Managers and Legal Counsel.** Roll out by language and region with violation, crisis-quality and dependency dashboards. Gate: no region expands with unreviewed crisis resources, reviewer access is privacy-scoped, and rollback to minor-safe defaults is rehearsed.
+
+### Sources
+
+- [Inan et al., “Llama Guard: LLM-Based Input-Output Safeguard for Human-AI Conversations”](https://arxiv.org/abs/2312.06674)
+- [National Institute of Standards and Technology, “AI Risk Management Framework”](https://www.nist.gov/itl/ai-risk-management-framework)
+
 ## Rubric and 60–90s closing
 
 Strong: layered classifiers, session risk, age modes, crisis protocol, over-refusal measurement, dependency ethics. Weak: keyword blocklist or prompt-only. Closing: "Guardrails are a system: fast classifiers in and out, policy-tuned generation, session-level risk memory, and minor-safe defaults — with crisis recall prioritised and over-refusal measured as a first-class failure. At 800M messages a month that costs about five percent on top of generation, which is the price of a companion people can safely trust."

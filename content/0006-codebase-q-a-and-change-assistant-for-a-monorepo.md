@@ -89,6 +89,31 @@ Citing line numbers from a stale commit; retrieving generated code as if hand-wr
 
 Freshness exhibit: a symbol renamed in a merge at 10:00 is answerable under its new name by about 10:02, while questions pinned to last week's commit still cite the old location. Commit-stamped chunks make both answers correct simultaneously, which matters during migrations when engineers compare old and new APIs side by side in the same conversation.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### The graph earns its keep only on impact questions
+
+Split the value claim. Q&A at $60{,}000$ queries a month saving twelve minutes each is $12{,}000$ engineer-hours; at $\$75$ per hour that is $\$900{,}000$ gross, against about $\$1{,}800$ of query cost. Even if true saving is two minutes, value is $\$150{,}000$, still dwarfing inference. So Q&A economics cannot justify the graph; impact accuracy must. The hypothetical gap is $78\%$ with graph traversal versus $41\%$ retrieval-only on “what breaks” questions. If impact questions are only $5\%$ of traffic, that is $3{,}000$ questions monthly, and the graph prevents roughly $1{,}110$ materially incomplete answers. If each incomplete impact answer causes even thirty minutes of missed-caller rework, avoided cost is about $\$41{,}625$ monthly, comfortably paying for graph maintenance. The flip arrives if measured impact accuracy with retrieval plus build-target search reaches about $70\%$, or impact share falls under $1\%$; then a simpler symbol index wins and graph edges can be refreshed nightly rather than within five minutes.
+
+$$
+\text{Graph value}=Q\times s_{\text{impact}}\times (0.78-0.41)\times C_{\text{miss}}
+$$
+
+Change-agent sensitivity is acceptance, not token price. At $3{,}000$ tasks, $\$1.20$ each costs $\$3{,}600$. If $40\%$ are accepted and each saves two hours, gross saving is $2{,}400$ hours or $\$180{,}000$. If acceptance falls to $10\%$, saving drops to $\$45{,}000$, still positive financially, but reviewer burden changes the story: $3{,}000$ PRs at twenty-five minutes of review is $1{,}250$ hours, exceeding the $600$ hours saved. The operating flip is therefore acceptance under roughly $21\%$, where review time alone cancels author time saved, before counting CI. Below that, restrict the agent to mechanical renames and field additions with proven acceptance, and return open-ended changes to engineers.
+
+### Drill: fresh index, wrong commit
+
+A payments retry symbol is renamed at 10:00, the webhook reparses changed files, but a shard serving one language lags and answers cite the old file and line at a commit that no longer contains that symbol. Engineers follow the citation, find nothing, and trust collapses faster than from a slow answer. Detection: every citation carries commit SHA, and a verifier checks that cited lines exist at that SHA; alert if citation-resolution failure exceeds $0.1\%$ of answers or webhook-to-indexed p95 exceeds five minutes against the normal ninety seconds. Synthetic probes ask about symbols merged ten minutes earlier and require the new name. Rollback: pin answers to the last fully indexed commit, label freshness visibly in the UI, disable change tasks for the lagging language, and replay merge webhooks from the last known-good offset. The code-intelligence on-call re-enables only after probe questions cite new lines and stale-citation rate returns under $0.1\%$ for two hours.
+
+### Rollout with owners
+
+Days 1–30, the code-intelligence lead indexes symbols excluding generated code, publishes parser coverage per language, and builds the $600$-question locate set; gate: locate recall@5 at least $85\%$ and citation-resolution failure under $0.1\%$. Days 31–60, the build-systems engineer wires Bazel-style target edges and CODEOWNERS routing, while security reviews restricted-directory permissions; gate: impact accuracy at least $70\%$ on $200$ historical PR blast-radius questions and zero restricted-path leaks in adversarial queries. Days 61–90, the developer-experience product manager enables capped change PRs for two task types only; gate: reviewer acceptance at least $40\%$, CI pass without test weakening, no PR over $50$ files or $2{,}000$ lines, and median Q&A first token under two seconds.
+
+### Sources
+
+- [Tree-sitter documentation](https://tree-sitter.github.io/tree-sitter/)
+- [CodeBERT: A Pre-Trained Model for Programming and Natural Languages](https://arxiv.org/abs/2002.08155)
+
 ## Rubric and 60–90s closing
 
 Strong: symbol chunking, graph for impact, commit-stamped citations, sandboxed PRs with caps, acceptance-rate eval. Weak: embed-the-repo RAG. Closing: "Index symbols, not text chunks; keep the call and build graph beside the vectors; answer locate questions with file-and-line citations at a named commit, impact questions by graph traversal, and changes as capped, CI-verified PRs. The index is only a few gigabytes — the value is engineers trusting the citation enough to act on it."

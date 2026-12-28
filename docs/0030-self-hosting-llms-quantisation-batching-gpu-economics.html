@@ -4,6 +4,9 @@
 <title>Self-Hosting LLMs: Quantisation, Batching, GPU Economics · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="self-hosting-llms-quantisation-batching-gpu-economics">Self-Hosting LLMs: Quantisation, Batching, GPU Economics</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Self-Hosting LLMs: Quantisation, Batching, GPU Economics</span></nav><div class='page-meta'>AI Engineering Cases · 1,967 words · ~10 min read</div><article><h1 id="self-hosting-llms-quantisation-batching-gpu-economics">Self-Hosting LLMs: Quantisation, Batching, GPU Economics</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A fintech processes <strong>900M tokens/day</strong> (document extraction + support drafts) on a hosted API at a blended $1.10/1M tokens ≈ <strong>$990/day</strong>. Leadership asks: self-host an open 32B model instead? Constraints: data must stay in-region (API already complies via regional endpoint), p95 latency &lt;2.5s for interactive slice (30% of tokens), batch slice tolerates 1-hour completion, team has one ML platform engineer, quality must stay within 0.5 points of current extraction F1 0.93.</p>
@@ -81,17 +84,50 @@
 <li>Traffic shape? <em>Peak:mean 2.2:1; nights run at 35% of peak. Batch slice is deferrable to fill valleys.</em></li>
 <li>Sequence lengths? <em>Avg 1,600 in / 300 out; p95 context 6k tokens.</em></li>
 <li>Quality sensitivity to quantisation? <em>Extraction is format-sensitive; needs measured eval, not assumptions.</em></li>
-<li>GPU availability/pricing? <em>H100-class at $2.40/GPU-hr on-demand, $1.55 reserved 1-yr, spot $0.95 with interruptions.</em></li>
+<li>GPU availability/pricing? <em>H100-class at \(2.40/GPU-hr on-demand,\)1.55 reserved 1-yr, spot $0.95 with interruptions.</em></li>
 </ul>
 <h2 id="structure">Structure</h2>
 <p>Size memory first (weights + KV cache decide GPU count), then throughput per GPU under realistic batching, then utilisation — the variable that actually decides self-host vs API — then total cost including the engineer. Compare cost per <em>successful task</em>, not per token.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>32B model FP8 weights 32GB + FP8 KV ~40GB -&gt; 1x H100
+<figure class="diagram"><svg viewBox="0 0 860 498" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">32B model FP8 weights 32GB + FP8 KV ~40GB</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">1x H100</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">Demand 900M tok/day, peak 22.9k tok/s</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">6 GPUs for peak + 1 redundant = 7</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="290" text-anchor="middle">Interactive slice (30%)</text>
+<line class="dg-arrow" x1="406" y1="286" x2="454" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="266" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="290" text-anchor="middle">reserved GPUs, latency target</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="355" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="380" text-anchor="middle">Batch slice</text>
+<line class="dg-arrow" x1="258" y1="375" x2="306" y2="375" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="350" width="240" height="50" rx="10"/>
+<text class="dg-text" x="430" y="371" text-anchor="middle">valley-filling queue</text>
+<text class="dg-text" x="430" y="388" text-anchor="middle">(utilisation 35%</text>
+<line class="dg-arrow" x1="554" y1="375" x2="602" y2="375" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="355" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="380" text-anchor="middle">55%)</text>
+<line class="dg-arrow" x1="430" y1="404" x2="430" y2="438" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="444" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="468" text-anchor="middle">API kept as overflow/failover</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>32B model FP8 weights 32GB + FP8 KV ~40GB -&gt; 1x H100
 Demand 900M tok/day, peak 22.9k tok/s
       -&gt; 6 GPUs for peak + 1 redundant = 7
 Interactive slice (30%) -&gt; reserved GPUs, latency target
 Batch slice -&gt; valley-filling queue (utilisation 35%-&gt;55%)
-API kept as overflow/failover</code></pre>
+API kept as overflow/failover</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="memory-exhibit-32b-model">Memory exhibit: 32B model</h3>
 <pre><code>Weights fp16        32B x 2B = 64 GB   -&gt; needs 1x H100 80GB, no room for KV
@@ -144,11 +180,25 @@ Utilisation     mean load on 7 GPUs = 10,400 / (7 x 4,200) = 35%</code></pre>
 <li>No failover path when a GPU node dies mid-peak; API overflow is the insurance premium.</li>
 </ul>
 <h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
-<p><strong>API vendor cuts price 50%?</strong> New API cost $495/day &lt; self-host $577 — flip back or renegotiate GPU reservations at renewal. Hence 1-year, not 3-year, GPU commitments.</p>
+<p><strong>API vendor cuts price 50%?</strong> New API cost \(495/day &lt; self-host\)577 — flip back or renegotiate GPU reservations at renewal. Hence 1-year, not 3-year, GPU commitments.</p>
 <p><strong>Quality drops after FP8 on one document type?</strong> Route that type (say 6% of volume) to API/fp16 pool; blended cost rises ~$35/day, F1 restored. Per-segment routing beats global precision choices.</p>
 <p><strong>Latency p95 breaches at peak?</strong> Shed batch first, then overflow interactive to API, then admit queue with honest wait estimates. Never let batch starve interactive.</p>
 <p><strong>Why not tensor-parallel across 2 GPUs for speed?</strong> Single-GPU FP8 already meets latency; TP adds interconnect overhead and halves fleet efficiency for this model size. Revisit at 70B+.</p>
 <p><strong>Carbon/compliance ask?</strong> Reserved in-region GPUs plus valley-filling raise utilisation, the main lever; report tok/kWh alongside $/token.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="the-three-numbers-that-can-flip-self-hosting-back-to-api">The three numbers that can flip self-hosting back to API</h3>
+<p>Self-hosting totals about $$577\(daily against\)$990$ for the API, and the break-even volume is $577 / 1.10 \times 10^6 \approx 525$M tokens daily. Volume is therefore the first flip: a $45\%$ drop from $900$M to under $525$M tokens daily — losing one large document-processing client could do it — makes the API cheaper while the reserved GPUs keep billing. API price is the second: the API wins outright if its blended price falls below $577/900 \approx $0.64$ per million tokens, a $42\%$ cut from $$1.10$, well within historical hosted-price declines; the follow-up's $50\%$ cut to $$495$ daily confirms the flip. Engineer time is the third and most argued-over: at $0.5$ FTE the people cost is $$247$ daily, and solving for the staffing level where self-hosting breaks even,</p>
+<div class="math-display">\[\text{FTE}^{*} = \frac{990 - 260 - 70}{494} \approx 1.34\ \text{FTE}\]</div>
+<p>so if the platform actually consumes more than about \(1.3\) engineers including on-call, the saving was a salary in disguise. Throughput assumptions cut the same way: the fleet maths assumes \(4{,}200\) tok/s per H100 at the latency target, giving \(22{,}900/4{,}200 = 5.5\), hence \(6\) GPUs plus redundancy. If benchmarked throughput at p95 latency is really \(3{,}000\) tok/s — plausible, since latency-constrained throughput is often \(40\)–\(60\%\) of peak-batch numbers — peak needs \(8\) GPUs plus one spare, reserved cost rises by about $$74$ daily, and total cost approaches $$650$, still winning but with break-even volume up near $590$M tokens. Utilisation is the operational lever connecting all three: mean load on $7\(GPUs is\)35\%$, valley-filling with batch work lifts effective utilisation to about $55\%$, and every point of utilisation is worth roughly $7 \times 4{,}200 \times 86{,}400 \times 0.01 \approx 25$M tokens daily of saleable capacity. Quantisation, by contrast, is a quality gate rather than a cost lever: FP8 at F1 $0.928$ versus fp16 $0.930\(passes, INT4 at\)0.901$ fails the $0.5$-point guardrail by a wide margin, and no rental saving justifies re-opening that decision without per-document-type evals.</p>
+<h3 id="failure-drill-a-gpu-node-dies-at-interactive-peak">Failure drill: a GPU node dies at interactive peak</h3>
+<p>At peak demand of \(22{,}900\) tok/s, losing one of seven GPUs leaves six delivering about \(25{,}200\) tok/s of capacity — still above peak, which is what the redundant node is for. Losing two, or one during a batch backlog that was not shed, pushes interactive p95 past \(2.5\)s. Detection is layered: per-GPU health and KV-cache occupancy from the serving stack, queue depth for the interactive slice with an alert when predicted wait exceeds \(800\)ms, and extraction F1 sampling per document type so a silent precision regression on one type — say the \(6\%\) of volume that might need fp16 — is caught as a quality signal, not a customer complaint. The response order is fixed in advance: shed batch work first (it has a one-hour deadline), overflow interactive traffic to the API second, and only then admit queues with honest wait estimates. Rollback for a bad model or quantisation change is redeploying the previous versioned weights across the fleet, with the API carrying traffic during the swap; the drill is rehearsed by killing a node in staging and timing how long p95 stays breached, with a target of zero user-visible errors and under five minutes above the latency objective.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the ML platform engineer benchmarks FP8 throughput at the p95 latency target on production-like sequence lengths while the extraction product lead builds the per-document-type F1 eval; the gate is measured throughput at least \(3{,}800\) tok/s per GPU and FP8 F1 within \(0.5\) points of \(0.93\) on every major document type, not just on average. Days 31–60, the platform engineer stands up the seven-GPU fleet with continuous batching, prefix caching and the batch valley-filling queue, finance validates the $$577$-daily TCO including engineer time, and traffic shifts in stages with the API as overflow until utilisation reaches at least $50\%$ effective. Days 61–90, the engineering manager reviews on-call load against the $1.34$-FTE flip point, the team renegotiates or confirms GPU reservations on a one-year term, and the closing gate is a quarterly re-evaluation pack comparing actual cost per successful extraction against current API pricing, with pre-agreed triggers — volume under $525$M tokens daily or API under $$0.64$ per million — for flipping back.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Lin et al., “AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration” — https://arxiv.org/abs/2306.00978</li>
+<li>Frantar et al., “GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers” — https://arxiv.org/abs/2210.17323</li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Memory sizing incl. KV cache and concurrency — 20 pts</li>
@@ -160,7 +210,7 @@ Utilisation     mean load on 7 GPUs = 10,400 / (7 x 4,200) = 35%</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"At 900M tokens a day the API costs $990 daily. A 32B model in FP8 fits one H100 with room for KV cache and holds extraction F1 within two-tenths of a point; INT4 does not. Peak demand needs seven GPUs, mean utilisation is only 35%, and filling night valleys with batch work lifts it to about 55% — that scheduling choice matters more than kernels. Honest total cost including half an engineer is $577 a day, a 42% saving, with break-even near 525M tokens a day. We self-host, keep the API as overflow, and re-check quarterly because API prices fall fast."</p></article><nav class='pager'><a href='0029-latency-engineering-for-a-streaming-ai-product.html'>&larr; Latency Engineering for a Streaming AI Product</a><a class='next' href='0031-semantic-caching-and-prompt-caching-at-scale.html'>Semantic Caching and Prompt Caching at Scale &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#memory-exhibit-32b-model'>Memory exhibit: 32B model</a><a class='toc-3' href='#throughput-and-fleet-sizing'>Throughput and fleet sizing</a><a class='toc-3' href='#cost-comparison-per-day'>Cost comparison (per day)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#memory-exhibit-32b-model'>Memory exhibit: 32B model</a><a class='toc-3' href='#throughput-and-fleet-sizing'>Throughput and fleet sizing</a><a class='toc-3' href='#cost-comparison-per-day'>Cost comparison (per day)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#the-three-numbers-that-can-flip-self-hosting-back-to-api'>The three numbers that can flip self-hosting back to API</a><a class='toc-3' href='#failure-drill-a-gpu-node-dies-at-interactive-peak'>Failure drill: a GPU node dies at interactive peak</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

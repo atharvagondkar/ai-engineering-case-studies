@@ -4,6 +4,9 @@
 <title>Video Understanding: Search Inside 1M Hours of Video · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="video-understanding-search-inside-1m-hours-of-video">Video Understanding: Search Inside 1M Hours of Video</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Video Understanding: Search Inside 1M Hours of Video</span></nav><div class='page-meta'>AI Engineering Cases · 1,788 words · ~9 min read</div><article><h1 id="video-understanding-search-inside-1m-hours-of-video">Video Understanding: Search Inside 1M Hours of Video</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A media archive holds <strong>1M hours of video</strong> (news, sports, lectures) and adds 2,000 hours/day. Users want natural-language search to the exact moment: "the goalkeeper's save in the rain", "CEO mentions pricing". Objective: moment-level retrieval (start timestamp ±5s) with recall@10 ≥0.80 on a judged query set, query p95 &lt;1.5s, indexing cost ≤$0.35/hour of video, backfill of the archive within 90 days. Constraints: much content is rights-restricted by region; speech in 22 languages; visual-only moments (no speech) must be findable.</p>
@@ -86,12 +89,50 @@
 <h2 id="structure">Structure</h2>
 <p>Two retrieval channels — transcript (ASR + text embeddings) and visual (frame embeddings) — fused at query time; segment video into shots, embed at shot level, store timestamps as first-class metadata; tier the backfill by expected query value instead of processing chronologically.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Video -&gt; shot detection + keyframes -&gt; frame embeddings
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Video</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">shot detection + keyframes</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">frame embeddings</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">ASR (22 langs)</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">transcript chunk embeddings</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">dual index (visual + text), rights-sharded</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="290" text-anchor="middle">Query</text>
+<line class="dg-arrow" x1="258" y1="286" x2="306" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">search both (rights pre-filter)</text>
+<line class="dg-arrow" x1="554" y1="286" x2="602" y2="286" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="266" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="290" text-anchor="middle">RRF fuse</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">merge shots into moments</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">VLM rerank top-50</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">timestamped moment (+/-5s)</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Video -&gt; shot detection + keyframes -&gt; frame embeddings
       -&gt; ASR (22 langs) -&gt; transcript chunk embeddings
       -&gt; dual index (visual + text), rights-sharded
 Query -&gt; search both (rights pre-filter) -&gt; RRF fuse
       -&gt; merge shots into moments -&gt; VLM rerank top-50
-      -&gt; timestamped moment (+/-5s)</code></pre>
+      -&gt; timestamped moment (+/-5s)</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="indexing-pipeline-and-unit-cost">Indexing pipeline and unit cost</h3>
 <pre><code>Per hour of video:
@@ -142,6 +183,19 @@ Daily ingest 2,000 hrs/day x $0.30 = $600/day steady state</code></pre>
 <p><strong>Recall@10 stuck at 0.72?</strong> Error-analyse judged failures by channel: ASR vocabulary, shot granularity, fusion weights, rerank depth. Usually fusion/rerank tuning is cheaper than re-indexing.</p>
 <p><strong>Cost overrun on backfill?</strong> Tier by value stops the bleed: pause cold tiers, keep fresh ingest; unit cost per hour is metered per stage.</p>
 <p><strong>Multilingual queries against English content?</strong> Multilingual text embeddings for transcript channel; visual channel is language-agnostic. Evaluate per language pair.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="sensitivity-asr-price-and-shot-length-carry-the-whole-budget">Sensitivity: ASR price and shot length carry the whole budget</h3>
+<p>The $$0.30$/hour unit cost has only $$0.05$ of headroom against the $$0.35$ ceiling, so single line items can flip it. ASR at $$0.11$ is the largest component: if the 22-language reality forces a pricier model and ASR doubles to $$0.22$, total cost becomes $$0.41$/hour and the backfill rises from $$300$k to $$410$k — at that point transcript-only indexing for speech-dense collections (lectures, interviews) plus visual indexing only where query logs show visual demand beats uniform dual-channel processing. Frame embedding is the second lever: sampling $1\(frame/2s gives\)\sim 1,400$ frames/hour after dedupe; if fast-cut sports content defeats dedupe and frames rise to $1,800$/hour, embedding cost climbs proportionally and shot-boundary keyframing becomes mandatory rather than an optimisation. Shot granularity drives index size quadratically in effect: halving average shot length from $6$s to $3$s doubles shots to $1.2$B, int8 storage from $\sim 450$GB to $\sim 900$GB before HNSW overhead, and ANN latency with it — recall might gain a point while p95 breaks $1.5$s. Recall decomposition is equally fragile: fused $0.78\(plus rerank\)0.82$ assumes the two channels fail independently. If ASR errors correlate with visual difficulty (noisy live events are both hard to transcribe and hard to embed), fusion gain shrinks and recall@10 could sit at $0.74$; the flip then is spending on rerank depth (top-50 to top-100, adding $\sim 300$ms) or on ASR vocabulary biasing, not on more vectors. Rights mix matters too: if a region excludes $70\%$ of the archive, post-filtering would need to retrieve $\sim 3.3\times$ deeper for the same recall, which is exactly why pre-filtered shards are structural. Finally, backfill throughput of $463$ video-hours per wall-clock hour assumes spot GPU availability; a $30\%$ shortfall stretches 90 days to $\sim 129$ days unless cold tiers are deferred — acceptable only because value-tiering front-loads demand.</p>
+<div class="math-display">\[C_{\text{hour}} = C_{\text{ASR}} + C_{\text{frame}} + C_{\text{text}} + C_{\text{store}} = 0.11+0.09+0.06+0.04 = \$0.30 \le \$0.35\]</div>
+<h3 id="failure-drill-rights-leak-through-thumbnails">Failure drill: rights leak through thumbnails</h3>
+<p>Pre-mortem: a licensing window expires for a sports collection, the rights shard updates, but cached keyframe thumbnails and moment previews keep surfacing in search results for a restricted region — a contractual breach visible to the rights holder. Detection: synthetic probe queries per region×collection running hourly, asserting zero results from expired licences (any hit pages immediately); result-preview cache hit rate for assets whose rights changed in the last 24h; and recall@10 by region, where a sudden jump in a restricted region signals filtering failure rather than improvement. Rollback: purge preview/CDN caches for the collection, flip the collection to dark (unsearchable) while the shard rebuilds, and only re-enable after probes pass in every region. The drill is rehearsed with a deliberately expiring test licence, because the failure mode is cache invalidation, not the ANN index itself.</p>
+<h3 id="30-60-90-operating-plan">30-60-90 operating plan</h3>
+<p>Days 0–30 (Search lead + Media Ops): pilot on \(20\)k hours across genres; gates are recall@10 \(\ge 0.78\) on the \(1,500\)-query judged set with the real \(60/40\) speech/visual mix, and measured unit cost $\le $0.33\(/hour. Days 31–60 (Platform engineer + Rights/Legal): backfill top\)20\%$ by demand, fresh ingest searchable within 1 hour; gates are query p95 $&lt;1.5$s under production-like load, zero rights-probe failures, and timestamp accuracy within $\pm 5$s on judged moments. Days 61–90 (Data/ML lead + Product): complete backfill tiers in value order, tune fusion weights per genre; gates are recall@10 $\ge 0.80$, backfill spend within $10\%$ of the $$300$k model, and a documented decision on cold tiers if unit cost has drifted above $$0.35$/hour. Pausing cold tiers is a success outcome if the numbers say so, not a schedule failure.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2103.00020">CLIP: learning transferable visual models from natural language supervision</a></li>
+<li><a href="https://arxiv.org/abs/2212.04356">Whisper: robust speech recognition via large-scale weak supervision</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Dual-channel design with fusion gain quantified — 25 pts</li>
@@ -153,7 +207,7 @@ Daily ingest 2,000 hrs/day x $0.30 = $600/day steady state</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"One million hours becomes 600M shots. We index two channels — transcripts for the 60% of queries that are speech-driven, frame embeddings for the visual 40% — because neither alone reaches 0.80 recall@10 and fusion plus reranking does. Shot-level, int8-quantised vectors keep the index near half a terabyte and indexing near $0.30 an hour, so the backfill is $300k over 90 days, sequenced by demand so search is useful in week two. Rights filters live inside the ANN query, fresh content is searchable within the hour, and a judged query set matching the real mix gates every change."</p></article><nav class='pager'><a href='0033-multimodal-document-understanding-invoices-to-erp.html'>&larr; Multimodal Document Understanding: Invoices to ERP</a><a class='next' href='0035-real-time-speech-translation-for-live-events.html'>Real-Time Speech Translation for Live Events &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#indexing-pipeline-and-unit-cost'>Indexing pipeline and unit cost</a><a class='toc-3' href='#retrieval-design'>Retrieval design</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#indexing-pipeline-and-unit-cost'>Indexing pipeline and unit cost</a><a class='toc-3' href='#retrieval-design'>Retrieval design</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#sensitivity-asr-price-and-shot-length-carry-the-whole-budget'>Sensitivity: ASR price and shot length carry the whole budget</a><a class='toc-3' href='#failure-drill-rights-leak-through-thumbnails'>Failure drill: rights leak through thumbnails</a><a class='toc-3' href='#30-60-90-operating-plan'>30-60-90 operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

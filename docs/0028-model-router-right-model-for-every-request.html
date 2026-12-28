@@ -4,6 +4,9 @@
 <title>Model Router: Right Model for Every Request · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="model-router-right-model-for-every-request">Model Router: Right Model for Every Request</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Model Router: Right Model for Every Request</span></nav><div class='page-meta'>AI Engineering Cases · 1,985 words · ~10 min read</div><article><h1 id="model-router-right-model-for-every-request">Model Router: Right Model for Every Request</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>An assistant serving <strong>3M requests/day</strong> sends everything to one frontier model: p50 latency 2.2s, spend ~$32k/day, task success 94.5%. Most requests look easy (rewrite, extract, summarise short docs). Design a router sending each request to the cheapest model that will succeed: cost −60% or more, p50 latency −40% or more, success drop ≤0.5 points. Constraints: router decision ≤60ms p95, router failure must never fail a request, regulated/financial-advice traffic stays on frontier.</p>
@@ -86,19 +89,55 @@
 <h2 id="structure">Structure</h2>
 <p>Characterise tiers by price, latency and <em>segment-conditional</em> quality; predict difficulty before generation and verify after (pre-routing plus cascade catch different errors); tune thresholds per task family on an explicit cost–quality objective; keep learning via exploration so labels do not go stale.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Request -&gt; hard rules (regulated/pinned/long -&gt; L)
+<figure class="diagram"><svg viewBox="0 0 860 414" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="19" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="44" text-anchor="middle">Request</text>
+<line class="dg-arrow" x1="258" y1="39" x2="306" y2="39" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="50" rx="10"/>
+<text class="dg-text" x="430" y="35" text-anchor="middle">hard rules</text>
+<text class="dg-text" x="430" y="52" text-anchor="middle">(regulated/pinned/long</text>
+<line class="dg-arrow" x1="554" y1="39" x2="602" y2="39" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="19" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="44" text-anchor="middle">L)</text>
+<line class="dg-arrow" x1="430" y1="68" x2="430" y2="102" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="108" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="132" text-anchor="middle">difficulty classifier (~12ms)</text>
+<line class="dg-arrow" x1="406" y1="128" x2="454" y2="128" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="108" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="132" text-anchor="middle">S / M / L</text>
+<line class="dg-arrow" x1="430" y1="152" x2="430" y2="186" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="192" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="216" text-anchor="middle">generate</text>
+<line class="dg-arrow" x1="258" y1="212" x2="306" y2="212" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="192" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="216" text-anchor="middle">verifier --fail</text>
+<line class="dg-arrow" x1="554" y1="212" x2="602" y2="212" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="192" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="216" text-anchor="middle">escalate one tier</text>
+<line class="dg-arrow" x1="430" y1="236" x2="430" y2="270" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="276" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="300" text-anchor="middle">2% exploration routes one tier up (counterfactual labels)</text>
+<line class="dg-arrow" x1="430" y1="320" x2="430" y2="354" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="360" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="384" text-anchor="middle">Logs: features+decision+propensity+outcome</text>
+<line class="dg-arrow" x1="406" y1="380" x2="454" y2="380" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="360" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="384" text-anchor="middle">threshold tune</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Request -&gt; hard rules (regulated/pinned/long -&gt; L)
       -&gt; difficulty classifier (~12ms) -&gt; S / M / L
       -&gt; generate -&gt; verifier --fail--&gt; escalate one tier
 2% exploration routes one tier up (counterfactual labels)
-Logs: features+decision+propensity+outcome -&gt; threshold tune</code></pre>
+Logs: features+decision+propensity+outcome -&gt; threshold tune</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="tier-exhibit-hypothetical-prices-avg-1-800-in-350-out-tokens">Tier exhibit (hypothetical prices; avg 1,800 in / 350 out tokens)</h3>
 <div class='table-wrap'><table><thead><tr><th>Tier</th><th>Price in/out per 1M</th><th>Cost/req</th><th>p50</th><th>Success easy</th><th>Success hard</th></tr></thead><tbody>
-<tr><td>S small</td><td>$0.15 / $0.60</td><td>$0.00048</td><td>0.4s</td><td>96.1%</td><td>71%</td></tr>
-<tr><td>M mid</td><td>$0.80 / $3.20</td><td>$0.00256</td><td>0.9s</td><td>97.0%</td><td>88%</td></tr>
-<tr><td>L frontier</td><td>$3.00 / $15.00</td><td>$0.01065</td><td>2.2s</td><td>97.4%</td><td>94.5%</td></tr>
+<tr><td>S small</td><td>\(0.15 /\)0.60</td><td>$0.00048</td><td>0.4s</td><td>96.1%</td><td>71%</td></tr>
+<tr><td>M mid</td><td>\(0.80 /\)3.20</td><td>$0.00256</td><td>0.9s</td><td>97.0%</td><td>88%</td></tr>
+<tr><td>L frontier</td><td>\(3.00 /\)15.00</td><td>$0.01065</td><td>2.2s</td><td>97.4%</td><td>94.5%</td></tr>
 </tbody></table></div>
-<p>L check: 1,800×$3/1M + 350×$15/1M = $0.01065; all-L today = 3M × $0.01065 = <strong>$31,950/day</strong>. On easy requests S is within 1.3 points of L at 1/22 the price; on hard ones S collapses to 71%. Routing is a difficulty-classification problem, not a model-quality problem.</p>
+<p>L check: 1,800×\(3/1M + 350×\)15/1M = \(0.01065; all-L today = 3M ×\)0.01065 = <strong>$31,950/day</strong>. On easy requests S is within 1.3 points of L at 1/22 the price; on hard ones S collapses to 71%. Routing is a difficulty-classification problem, not a model-quality problem.</p>
 <h3 id="design-and-expected-outcome">Design and expected outcome</h3>
 <pre><code>Request -&gt; hard rules (regulated? pinned tenant? &gt;32k context? -&gt; L)
         -&gt; difficulty classifier (~12ms): task type, length,
@@ -121,7 +160,7 @@ Result   -76% cost, mix-weighted p50 ~0.55s, success 94.1% vs 94.5% all-L</code>
 <h2 id="two-alternates-when-each-wins">Two alternates, when each wins</h2>
 <ul>
 <li><strong>Cascade only</strong> (always start S, escalate on verifier failure). Wins when difficulty is unpredictable upfront but success is cheaply verifiable (code with tests, schema extraction). Here it costs ~$9.8k/day with worse tail latency, and weak verifiers ship confident wrong answers.</li>
-<li><strong>Single mid-tier model.</strong> Wins with homogeneous traffic, &lt;200k req/day, or no staff for eval/logging. Here: 3M × $0.00256 = $7,680/day, similar spend, but hard-slice success ~88% breaks the quality guardrail. Simplicity is its only edge.</li>
+<li><strong>Single mid-tier model.</strong> Wins with homogeneous traffic, &lt;200k req/day, or no staff for eval/logging. Here: 3M × \(0.00256 =\)7,680/day, similar spend, but hard-slice success ~88% breaks the quality guardrail. Simplicity is its only edge.</li>
 </ul>
 <h2 id="scaling">Scaling</h2>
 <p>At 10x (30M/day) the classifier must stay in-process (no network hop) to hold 60ms p95, and per-tier provider quotas become a routing input: shed to M when L quota exhausts, queue pinned traffic. At 100x add per-region routing for residency, tier-specific committed capacity, and treat the router as tier-1: multi-AZ, fail-open to <strong>M</strong> — failing open to L at that scale is a five-figure-per-hour accident.</p>
@@ -146,9 +185,23 @@ Result   -76% cost, mix-weighted p50 ~0.55s, success 94.1% vs 94.5% all-L</code>
 <h2 id="follow-ups-with-answers">Follow-ups, with answers</h2>
 <p><strong>Label difficulty training data?</strong> Run S/M/L offline over a stratified 200k sample, label cheapest passing tier, train classifier to predict it. Refresh quarterly and on any model version change.</p>
 <p><strong>Production success 93.5% vs simulated 94.1%?</strong> Distribution shift, verifier gaps on open-ended tasks, or a version change. The exploration slice separates them: predicted vs actual success per task family.</p>
-<p><strong>Tenant demands frontier-only?</strong> Pinning 9% of volume raises spend ~$7.7k→$10.1k/day; price it as a contract line item, do not absorb silently.</p>
+<p><strong>Tenant demands frontier-only?</strong> Pinning 9% of volume raises spend ~\(7.7k→\)10.1k/day; price it as a contract line item, do not absorb silently.</p>
 <p><strong>Why not route on length alone?</strong> Length correlates r≈0.4 with difficulty; short prompts can be brutal, long ones trivial. Extra features buy ~9 points of routing accuracy ≈ $1.9k/day here.</p>
 <p><strong>When retire the router?</strong> When one tier dominates the price/quality curve; re-run the tier exhibit quarterly.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="how-wrong-the-mix-can-be-before-the-router-stops-winning">How wrong the mix can be before the router stops winning</h3>
+<p>The simulated \(55/32/13\) S/M/L mix gives $$0.00247$ per request against $$0.01065$ all-frontier. Mix errors are expensive in a specific direction: shifting ten points of traffic from S to L adds $0.10 \times ($0.01065-$0.00048) \approx $0.00102$ per request, or about $$3{,}050\(daily at\)3$M requests — a $40\%$ increase on the $$7{,}700$ routed bill from a single threshold mistake. Shifting ten points from S to M costs only about $$620$ daily, so thresholds should err toward M, not L, when uncertain. Quality sensitivity runs the other way: S succeeds on $96.1\%$ of easy requests but $71\%$ of hard ones, so if the classifier mislabels $5\%$ of hard traffic as easy and that traffic is, say, $20\%$ of volume, the added failure rate is $0.05 \times 0.20 \times (94.5-71)\% \approx 0.24$ points — half the entire $0.5$-point quality budget consumed by one error mode. The objective makes the trade explicit per task family:</p>
+<div class="math-display">\[\text{choose tier} = \arg\min_{t}\ \left( \text{cost}_t + \lambda \times (1-\text{success}_t) \right)\]</div>
+<p>For extraction with $$0.02\(rework,\)\lambda = 0.02$ means a tier must buy at least $5$ points of success to justify $$0.001$ more per request; for brainstorming with near-zero rework cost, $\lambda$ approaches zero and S wins almost everywhere. Exploration is not free either: routing $2\%$ of requests one tier up costs roughly $0.02 \times 3\mathrm{M} \times $0.003 \approx $180$ daily at blended tier gaps, about $2.3\%$ of the routed bill — cheap insurance, but if exploration rose to $10\%$ it would cost near $$900$ daily and should then be justified by measured threshold improvements. The router itself flips to the single-mid-tier alternate if hard traffic shrinks below the point where M's $88\%$ hard success breaks the guardrail, or if volume falls under roughly $200$k requests daily, where $$7{,}680$-style simplicity beats operating a classifier, verifier and logging pipeline.</p>
+<h3 id="failure-drill-the-provider-quietly-updates-the-small-model">Failure drill: the provider quietly updates the small model</h3>
+<p>Floating aliases are banned for this reason, but suppose a pinned S version is deprecated and its replacement, migrated hastily, is \(4\) points worse on extraction. The first signal is not user complaints; it is escalation rate moving more than \(2\) points within a week and verifier failures concentrating in one task family, while audited success on the exploration slice — where bigger models still see comparable traffic — stays flat, isolating S as the culprit. Thresholds for action: escalation above \(9\%\) overall or audited success below \(94.0\%\) freezes further rollout and shifts the affected family's thresholds one tier up automatically. Rollback means reverting to the previous pinned version if still served, or rebalancing mix toward M (costing roughly $$620$ daily per ten points shifted) while the new S version is re-labelled offline on the $200$k difficulty set. The drill also covers router failure itself: the classifier is in-process with a $60$ms p95 budget, and if it errors, traffic fails open to M — at $3$M requests that is $$7{,}680$ daily, painful but bounded, whereas failing open to L would burn $$31{,}950$ daily for the duration of the outage.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the ML engineer labels the \(200\)k historical sample by cheapest succeeding tier and trains the difficulty classifier, while the platform engineer builds counterfactual logging with propensities; the gate is offline simulation reproducing a mix near \(55/32/13\) with predicted success at least \(94.0\%\). Days 31–60, the product manager agrees per-family \(\lambda\) values with task owners, hard rules for regulated and pinned traffic go live first, and shadow mode must show router p95 under \(60\)ms with zero requests failed by router errors before \(10\%\) rollout. Days 61–90, engineering expands to full traffic with \(2\%\) exploration running, the evaluation lead publishes weekly drift reports per family, and the closing gate is seven consecutive days at or under $$8{,}500$ daily spend, audited success at least $94.0\%$, escalation at most $9\%$, and a rehearsed fail-open-to-M test.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Ong et al., “RouteLLM: Learning to Route LLMs with Preference Data” — https://arxiv.org/abs/2406.18665</li>
+<li>Ding et al., “Hybrid LLM: Cost-Efficient and Quality-Aware Query Routing” — https://arxiv.org/abs/2404.14618</li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Per-request tier economics, segment-conditional quality — 25 pts</li>
@@ -160,7 +213,7 @@ Result   -76% cost, mix-weighted p50 ~0.55s, success 94.1% vs 94.5% all-L</code>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"All-frontier costs $31,950 a day at 2.2 seconds median. The small model is within 1.3 points of frontier on easy requests at one twenty-second of the price and collapses on hard ones, so this is difficulty classification. A 12-millisecond classifier, hard rules for regulated traffic, per-task thresholds balancing cost against failure cost, and cascade escalation produce a 55/32/13 mix: about $7,700 a day, p50 near 0.55 seconds, success 94.1% versus 94.5%. Two percent exploration keeps the labels honest as traffic drifts."</p></article><nav class='pager'><a href='0027-cut-llm-inference-cost-70-without-quality-loss.html'>&larr; Cut LLM Inference Cost 70% Without Quality Loss</a><a class='next' href='0029-latency-engineering-for-a-streaming-ai-product.html'>Latency Engineering for a Streaming AI Product &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#tier-exhibit-hypothetical-prices-avg-1-800-in-350-out-tokens'>Tier exhibit (hypothetical prices; avg 1,800 in / 350 out tokens)</a><a class='toc-3' href='#design-and-expected-outcome'>Design and expected outcome</a><a class='toc-3' href='#keeping-the-router-honest'>Keeping the router honest</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#tier-exhibit-hypothetical-prices-avg-1-800-in-350-out-tokens'>Tier exhibit (hypothetical prices; avg 1,800 in / 350 out tokens)</a><a class='toc-3' href='#design-and-expected-outcome'>Design and expected outcome</a><a class='toc-3' href='#keeping-the-router-honest'>Keeping the router honest</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#how-wrong-the-mix-can-be-before-the-router-stops-winning'>How wrong the mix can be before the router stops winning</a><a class='toc-3' href='#failure-drill-the-provider-quietly-updates-the-small-model'>Failure drill: the provider quietly updates the small model</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

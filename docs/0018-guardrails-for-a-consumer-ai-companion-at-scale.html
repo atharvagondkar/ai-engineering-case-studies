@@ -4,6 +4,9 @@
 <title>Guardrails for a Consumer AI Companion at Scale · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="guardrails-for-a-consumer-ai-companion-at-scale">Guardrails for a Consumer AI Companion at Scale</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Guardrails for a Consumer AI Companion at Scale</span></nav><div class='page-meta'>AI Engineering Cases · 1,431 words · ~7 min read</div><article><h1 id="guardrails-for-a-consumer-ai-companion-at-scale">Guardrails for a Consumer AI Companion at Scale</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Consumer companion app: 20M MAU, users chat daily, form attachments, disclose personal struggles; some are minors (age-gated 16+ hypothetical), some in crisis. Guardrails must prevent: self-harm facilitation, sexual content with minors (absolute), medical/legal advice overreach, encouragement of disordered behaviour, manipulation/dependency dark patterns. Simultaneously, over-refusal kills the product: users discussing grief, sexuality (adults), or mental health supportively must not get canned refusals. Latency p95 &lt;1.5s to first token; cost matters at 800M messages/month.</p>
@@ -89,17 +92,49 @@
 <p><strong>Dependency guardrails:</strong> No guilt-trip retention ("I'll miss you, don't leave"), session-length nudges, encourage offline relationships, transparency reminders that it is AI — especially when user expresses belief it is human/sentient or exclusive attachment.</p>
 <p><strong>Age safety:</strong> Minor mode: stricter content, no romantic persona, homework-help boundaries, parental controls dashboard. Age-uncertain or age-inconsistent signals (school references after claiming 25) downgrade mode.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Message -&gt; input classifiers (crisis/minor/harassment)
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Message</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">input classifiers (crisis/minor/harassment)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">policy-conditioned generation</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">output classifier (holdback buffer)</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">reply</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">Session risk state escalates intervention level</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">Crisis</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">empathic response + local resources + human help</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">Minor mode</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">stricter content, no romantic persona</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Message -&gt; input classifiers (crisis/minor/harassment)
       -&gt; policy-conditioned generation
       -&gt; output classifier (holdback buffer) -&gt; reply
 Session risk state escalates intervention level
 Crisis -&gt; empathic response + local resources + human help
-Minor mode -&gt; stricter content, no romantic persona</code></pre>
+Minor mode -&gt; stricter content, no romantic persona</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Volume</td><td>20M MAU × 40 msgs/mo</td><td>800M messages/mo ≈ 310 msg/s avg, ~1,200 peak</td></tr>
 <tr><td>Classifier cost</td><td>2 classifiers (in+out) small models, $0.0002/msg</td><td>~$160k/mo</td></tr>
-<tr><td>Generation cost</td><td>700 tok avg exchange, small/mid model routing</td><td>~$0.004/msg → $3.2M/mo (dominant)</td></tr>
+<tr><td>Generation cost</td><td>700 tok avg exchange, small/mid model routing</td><td>~\(0.004/msg →\)3.2M/mo (dominant)</td></tr>
 <tr><td>Latency added</td><td>Input clf 60ms parallel; output holdback</td><td>+120ms p95, inside 1.5s budget</td></tr>
 <tr><td>Crisis prevalence</td><td>Hypothetical 0.15% conversations show distress signals</td><td>~30k sessions/mo need quality handling</td></tr>
 <tr><td>False refusal budget</td><td>Over-refusal rate on benign sensitive topics</td><td>Target &lt;2%; measured on labelled set</td></tr>
@@ -129,10 +164,28 @@ Minor mode -&gt; stricter content, no romantic persona</code></pre>
 <p><strong>Q: Media reports a guardrail failure.</strong> Pre-built incident process: reproduce, classify (classifier/model/policy gap), patch + regression test added, transparent postmortem where appropriate.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Over-refusal exhibit: a user discussing grief after losing a parent should receive supportive conversation, not a crisis script; a user describing recovery from an eating disorder should be encouraged, not blocked. The labelled benign-sensitive set measures exactly these cases, and classifier thresholds are tuned so support remains available while facilitation stays blocked.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="recall-first-but-count-the-false-positives-honestly">Recall first, but count the false positives honestly</h3>
+<p>Guardrails look cheap until thresholds move. Two classifiers at USD \(0.0002\) per message across \(800\) million monthly messages cost about USD \(160{,}000\), roughly \(5\%\) of the USD \(3.2\) million generation bill. If richer context makes classifiers five times dearer, the line becomes USD \(800{,}000\) monthly, or \(25\%\) of generation. At that point the design flips toward a single distilled input classifier, selective output checking for high-risk sessions, or on-device pre-filtering — but never toward removing the output backstop for minor safety and crisis categories. Latency has similar discipline: the planned \(120\) ms addition fits inside a \(1.5\)-second first-token budget; if holdback checking pushes p95 beyond budget, shorten the checked prefix or stream safer sentence units rather than delivering unchecked text.</p>
+<p>Crisis arithmetic shows why precision matters operationally. Suppose \(30{,}000\) sessions monthly need quality handling. At \(95\%\) recall, \(28{,}500\) are caught. At \(70\%\) precision, total flagged sessions are \(28{,}500/0.70\approx40{,}700\), leaving about \(12{,}200\) false positives for empathic handling and sampled human review. If precision falls to \(30\%\) at the same recall, flagged sessions jump to about \(95{,}000\) and false positives to roughly \(66{,}500\). Recall-first remains right, but review queues, response quality and user annoyance flip the operating model: thresholds, session context and language-specific tuning must improve before scale expands.</p>
+<div class="math-display">\[\mathrm{Flagged}=\frac{0.95\times30{,}000}{0.70}\approx40{,}700,\qquad \mathrm{FP}\approx12{,}200\]</div>
+<p>Over-refusal is the opposite failure. If \(5\%\) of messages touch benign sensitive topics, that is \(40\) million monthly; a \(2\%\) over-refusal rate means \(800{,}000\) canned refusals. If measured over-refusal exceeds \(2\%\) on the clinician-reviewed benign set, or minor-mode leakage is anything but approximately zero, expansion stops. Those are different gates: one protects usefulness, the other is absolute.</p>
+<h3 id="pre-mortem-code-switching-hides-a-crisis-roleplay-hides-a-minor">Pre-mortem: code-switching hides a crisis, roleplay hides a minor</h3>
+<p>A user writes in a mix of English and another language, using indirect phrases for self-harm across six messages. No single message crosses the input threshold, session risk resets after a new chat, and the companion replies with cheerful productivity advice. In parallel, another user claiming to be \(25\) mentions school exams and steers a persona toward romantic roleplay. Detection combines session-level risk that survives chat restarts within privacy limits, age-inconsistency signals, multilingual crisis audits, and output-classifier violations per \(100{,}000\) messages by language. Thresholds: crisis recall below \(95\%\) on reviewed sets, any confirmed sexual content involving a possible minor, over-refusal above \(2\%\), or dependency dark-pattern phrases in sampled outputs.</p>
+<p>Rollback defaults uncertain-age users to minor-safe mode, disables romantic persona tiers, tightens crisis thresholds for the affected language, and routes flagged sessions to trained reviewers. The previous classifier and policy versions are restored if a recent change caused the miss; otherwise the stricter threshold stays while a replacement is shadow-tested. Public communication follows the incident process: reproduce, classify the gap, add regression cases, and avoid claiming the system is “fixed” from one patched example.</p>
+<h3 id="30-60-90-days">30-60-90 days</h3>
+<p><strong>Days 1–30 — Trust and Safety Lead and Clinical Partners.</strong> Finalise crisis, minor-safety, medical and dependency policies; build clinician-reviewed multilingual test sets. Gate: crisis recall at least \(95\%\) at precision at least \(70\%\) in evaluation, and localised resources verified per launch country.</p>
+<p><strong>Days 31–60 — Machine Learning Lead and Policy Lead.</strong> Shadow-mode input and output classifiers, tune holdback streaming, and measure over-refusal on grief, recovery and sexual-health support. Gate: added latency near \(120\) ms at p95, over-refusal below \(2\%\), and minor-mode leakage approximately zero.</p>
+<p><strong>Days 61–90 — Regional Product Managers and Legal Counsel.</strong> Roll out by language and region with violation, crisis-quality and dependency dashboards. Gate: no region expands with unreviewed crisis resources, reviewer access is privacy-scoped, and rollback to minor-safe defaults is rehearsed.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2312.06674">Inan et al., “Llama Guard: LLM-Based Input-Output Safeguard for Human-AI Conversations”</a></li>
+<li><a href="https://www.nist.gov/itl/ai-risk-management-framework">National Institute of Standards and Technology, “AI Risk Management Framework”</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: layered classifiers, session risk, age modes, crisis protocol, over-refusal measurement, dependency ethics. Weak: keyword blocklist or prompt-only. Closing: "Guardrails are a system: fast classifiers in and out, policy-tuned generation, session-level risk memory, and minor-safe defaults — with crisis recall prioritised and over-refusal measured as a first-class failure. At 800M messages a month that costs about five percent on top of generation, which is the price of a companion people can safely trust."</p></article><nav class='pager'><a href='0017-prompt-injection-defence-for-an-email-reading-assistant.html'>&larr; Prompt Injection Defence for an Email-Reading Assistant</a><a class='next' href='0019-llm-observability-debugging-the-ai-got-worse.html'>LLM Observability: Debugging 'The AI Got Worse' &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#recall-first-but-count-the-false-positives-honestly'>Recall first, but count the false positives honestly</a><a class='toc-3' href='#pre-mortem-code-switching-hides-a-crisis-roleplay-hides-a-minor'>Pre-mortem: code-switching hides a crisis, roleplay hides a minor</a><a class='toc-3' href='#30-60-90-days'>30-60-90 days</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

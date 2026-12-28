@@ -81,6 +81,31 @@ Header row mis-detected (title row treated as data); units/currency mixed across
 **Q: User asks for a forecast.** Separate path: SQL extracts series, forecasting model/library computes, LLM narrates assumptions; never extrapolate in prose.
 **Q: Result looks wrong to the user.** One-click "show workings": SQL, intermediate tables, source ranges; corrections feed the golden set.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Error budget decides where to spend
+
+The golden-set target is $85\%$ exact-match correctness, with at least $95\%$ of errors flagged or clarified rather than silent. Decompose the $15\%$ error allowance using the stated split: wrong table $45\%$ of errors is $6.75$ points, wrong column or filter $35\%$ is $5.25$ points, SQL syntax $10\%$ is $1.5$ points but mostly auto-repaired, and join fan-out $10\%$ is another $1.5$ points. A bigger SQL model mainly attacks syntax and some column choice; even halving syntax errors gains under one point. Halving wrong-table errors through better catalog descriptions, owner signals and clarification gains about $3.4$ points, moving correctness toward $88\%$. That is why catalog investment beats model upgrade until wrong-table share falls under roughly $20\%$ of errors. At that point column semantics and metric definitions dominate, and the next rupee belongs in a governed glossary for terms like margin and headcount.
+
+$$
+P(\text{correct})\approx 1-(0.0675+0.0525+0.015+0.015)=0.85
+$$
+
+Volume sensitivity is forgiving. At $25{,}000$ queries monthly and $\$0.025$ each, inference is $\$625$. If repair rate rises from $30\%$ to $60\%$, added cost is roughly $25{,}000\times 0.30\times \$0.017\approx \$128$, trivial beside analyst time. The real flip is clarification rate. If ambiguity prompts fire on $25\%$ of questions instead of a tolerable $10\%$, users experience a system that asks rather than answers, and adoption falls even though accuracy rises. Conversely, if clarification drops under $3\%$ while wrong-table errors stay high, the system is guessing. Set the operating band explicitly: clarify $5\%$–$15\%$ of queries, prioritise tables by query frequency for governance, and migrate a sheet to the warehouse when it is queried more than, say, $500$ times a month or feeds a board metric.
+
+### Pre-mortem: budget_final_FINAL wins
+
+Finance asks for Q3 travel spend versus budget. Discovery ranks `budget_final_FINAL` above the governed budget table because its description mentions travel more often; SQL executes perfectly over the wrong file and returns a precise, wrong variance. Detection begins before users complain: log chosen table, runner-up score margin, owner and last-updated date for every answer; alert when the top-two margin is thin yet no clarification was asked, when a table untouched for ninety days suddenly serves executive queries, or when result magnitude differs from the column profile by more than three standard deviations. Golden questions run nightly against current data, and any exact-match failure pages the analytics engineer. Rollback is not model rollback but catalog rollback: demote the stale file, pin the governed table for that metric, invalidate cached answers citing the wrong source, and notify users who received answers from it in the last seven days. The finance data owner confirms the canonical source before the pin is lifted.
+
+### Ninety-day operating plan
+
+Days 1–30, the data platform engineer profiles the $10{,}000$ files into about $32{,}000$ tables, records hidden rows and formula-versus-value state, and the analytics lead builds the $400$-question golden set; gate: header detection sampled at $98\%$ accuracy and every answer shows SQL, sources and as-of time. Days 31–60, finance and ops data owners resolve duplicate budget and headcount definitions, while the ML engineer tunes join validation against value overlap; gate: exact-match correctness at least $85\%$, silent errors under $5\%$ of errors, clarification inside the $5\%$–$15\%$ band. Days 61–90, the product manager promotes the most queried tables to governed datasets and adds forecasting as a separate path; gate: p95 answer under five seconds, join fan-out checks catching seeded double-counts, and audit logs reproducing any answer's SQL and cell ranges on demand.
+
+### Sources
+
+- [Spider: A Large-Scale Human-Labeled Dataset for Complex and Cross-Domain Semantic Parsing and Text-to-SQL](https://arxiv.org/abs/1809.08887)
+- [DuckDB CLI API documentation](https://www.duckdb.org/docs/1.2/clients/cli/overview)
+
 ## Rubric and 60–90s closing
 
 Strong: table profiling/catalog, SQL execution for arithmetic, ambiguity clarification, join validation, provenance. Weak: paste rows into an LLM. Closing: "Profile every sheet into a searchable catalog, copy data to a columnar store, and let the model write SQL that actually executes — showing the query, the result table and the source cells. Arithmetic becomes exact and auditable at about two and a half cents a question, and when two files could be 'the budget', we ask instead of guessing."

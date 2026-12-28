@@ -104,6 +104,29 @@ Choose by document/identity gravity; keep chunk schema and manifest cloud-neutra
 **Embedding vendor raises prices 5x?** Re-embedding 66.5M chunks is 23B tokens ≈ $2,300 at $0.10/1M — trivial. Real cost is dual-index storage and re-validation; hence version pinning.
 **Where do humans sit?** Quarantine queue plus weekly stale-citation audit, ~3 hrs/week, owned by source owners.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Which assumptions the pipeline economics actually rest on
+
+Parsing dominates at roughly $\$680$ per day before hash-skipping and $\$240$ after, because only about $35\%$ of “changed” documents change bytes. That $35\%$ is the load-bearing assumption. Parse spend scales as:
+
+$$\text{parse } \$/\text{day} \approx 680 \times f_{\mathrm{bytes\ changed}}$$
+
+If a source migration rewrites metadata so $f$ rises to $80\%$, parse cost becomes about $\$544$ daily, and if churn simultaneously doubles from $1.8\%$ to $3.6\%$ of $4.2$M documents, it exceeds $\$1{,}000$ daily — at which point negotiating bulk-export with change hashes, or parsing on spot capacity, matters more than any embedding optimisation, since embedding the same churn costs only about $\$10$–$\$20$ daily. Dedupe is the second lever: $12\%$ duplicates take $75.6$M chunks to $66.5$M, and int8 quantisation takes vector storage from roughly $190$ GB with graph overhead to about $95$ GB, avoiding a second index node. The flip condition is measured, not aesthetic: if int8 recall@10 on the $2{,}000$-query golden set drops more than $0.3$ points, the node is bought and fp16 stays. Note the golden set's own resolution — at recall $0.87$, standard error is $\sqrt{0.87 \times 0.13/2000} \approx 0.75$ points — so a $0.3$-point int8 effect is inside noise unless queries are paired per-query rather than compared as aggregates. Freshness sensitivity is asymmetric: tier-1's $15$-minute budget has $4$ minutes of buffer, so parse queueing doubling from $6$ to $12$ minutes breaks the SLA even though every component is “working”. Finally, the build-versus-buy line: below roughly $500$k documents with space-level ACLs the managed connector wins, and this corpus at $4.2$M documents with $140$k per-document ACLs is nearly an order of magnitude past that line; if Legal dropped the $60$-minute purge-proof requirement, the managed option would deserve re-pricing even at this scale.
+
+### Failure drill: the connector that dies politely
+
+The nastiest failure is an expired OAuth token on a tier-1 policy source: polls return empty, freshness dashboards stay green because nothing is late, and superseded policies keep answering. Detection is the nightly manifest diff — source IDs versus indexed IDs, paging the source owner at drift above $0.1\%$ — supplemented by a heartbeat expectation per source: a tier-1 source producing zero change events for $24$ hours during business days is treated as suspect, not quiet. The tombstone verifier gives a second, independent tripwire: sampling $500$ tombstoned IDs hourly detects a $1\%$ purge-failure rate with probability $1-0.99^{500} \approx 99.3\%$ per check, so a single green hour is meaningful evidence. Rollback for a bad index build is the alias swap in reverse: the previous blue/green index keeps serving, the faulty build is quarantined with its manifest, and because landing storage is immutable and content-addressed, the corpus state at any hour can be replayed and bisected by stage. For an ACL leak — a restricted chunk retrievable by the wrong group — the response is harsher: the affected source's chunks are tombstoned wholesale within the hour, the alias rolls back, and re-indexing proceeds only after the ACL snapshot diff is explained, since a confidentiality incident outranks a recall dip.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the two pipeline engineers deliver connectors, immutable landing and quality gates for the six tier-1 sources, with source owners named for each quarantine queue; the gate per source is recall@10 at least $0.87$, stale citations under $1\%$ on a $400$-answer audit, and tier-1 freshness p95 inside $15$ minutes. Days 31–60, the same engineers extend to the next tranche of tier-2 sources while the security engineer validates per-chunk ACL filtering and the $60$-minute purge proof with Legal; expansion requires the tombstone verifier green seven straight days and manifest drift under $0.1\%$ nightly. Days 61–90, remaining sources onboard, the platform lead tunes parse spend against the hash-skip rate and decides int8 versus fp16 on paired per-query recall, and the closing gate is all $38$ sources reconciled, quarantine review holding near $3$ hours weekly, and a restore drill proving tombstones re-apply before any restored index serves traffic.
+
+### Sources
+
+- Karpukhin et al., “Dense Passage Retrieval for Open-Domain Question Answering” — https://arxiv.org/abs/2004.04906
+- Malkov and Yashunin, “Efficient and Robust Approximate Nearest Neighbor Search Using Hierarchical Navigable Small World Graphs” — https://arxiv.org/abs/1603.09320
+
 ## Rubric
 
 - Freshness/deletion SLAs per tier with a verifier — 25 pts

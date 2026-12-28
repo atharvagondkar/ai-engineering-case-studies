@@ -104,6 +104,29 @@ Mechanics are commodity; pre-agreed incident roles and log access in the custome
 **Wrong answers found in another intent during scoping?** Widen safe-mode, re-scope, update sponsor same day — no surprises later.
 **Renewal conversation next month?** Incident handled transparently with prevention evidence usually strengthens it; bring quality trend since fix.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### The scope estimate is only as good as the sample
+
+The headline — about $1{,}450$ affected conversations — comes from $6{,}300$ conversations in a $38$-hour window times a sampled wrong-date rate of $23\%$ from $400$ judged answers. That rate carries a confidence interval near $\pm 4$ points, so the honest range is roughly
+
+$$6{,}300 \times 0.19 \approx 1{,}200 \quad\text{to}\quad 6{,}300 \times 0.27 \approx 1{,}700$$
+
+affected conversations, and the sponsor should hear the range, not false precision. Sensitivity to the window is sharper: if the pipeline change actually landed $12$ hours earlier than logs first suggest, the suspect set grows to about $8{,}300$ conversations and affected estimates rise toward $1{,}900$; if the timezone shift only corrupted orders after $18{:}30$ UTC, as the root cause implies, the truly exposed subset is smaller and the $23\%$ sample rate already reflects that mixture. Sampling bias is the trap: screenshots came disproportionately from enterprise clients, so a sample drawn from escalations would overstate harm, while a purely random sample might understate enterprise impact — hence stratifying the $400$ by segment, which is how the roughly $210$ enterprise figure should be derived. Decision sensitivity: safe-mode for one intent is right while wrong answers are localised to delivery dates at $16\%$ of $25{,}000$ daily conversations. If scoping finds a second intent above, say, $5\%$ wrong, or the wrong rate exceeds $40\%$ suggesting something beyond a date shift, the calculus flips toward broader shutdown, because the failure is no longer understood. Conversely, if the wrong rate were $2\%$, safe-mode plus correction list would be proportionate and a full incident posture would waste trust rather than build it.
+
+### Drill: the fix passes eval, the next export breaks differently
+
+Pre-mortem: a month later the ERP export changes column order; ingestion maps a ship-date field into the delivery-date field, and dates are wrong again but plausible — no past dates, nothing beyond $60$ days — so the sanity verifier stays silent. Detection must therefore watch distributions, not just implausible values: the drift monitor alerts when the median computed delivery offset shifts by more than $2$ hours or the share of orders with offset exactly at a boundary value jumps by $5$ points day over day; contract tests on the export schema fail the ingestion job if field names, types, or timezone offsets change without a version bump; and a daily judged sample of $100$ delivery-date answers pages the on-call if wrong answers exceed $2\%$. Rollback mirrors the original incident, faster this time: safe-mode the intent, pin ingestion to the last known-good export snapshot, replay affected conversations to build the correction list, and notify account teams with affected order IDs. The drill is run quarterly with the customer's incident commander, because a rollback that exists only in a runbook nobody has executed is a hypothesis.
+
+### 30-60-90: from incident to operating rhythm
+
+**Days 0–30 (owner: FDE, customer incident commander approving).** Daily quality reports to the sponsor for two weeks, then weekly; timezone-boundary eval cases ($150$) added permanently; re-enable only after $\geq 98\%$ on the delivery intent, $12$ hours shadow, and a $10\%$ canary with wrong-answer sampling. Gate: sampled wrong-date rate below $1\%$ for seven consecutive days. **Days 31–60 (owner: customer data platform lead).** Extend contract tests and drift monitors to every feed the agent consumes, not just ERP dates; define per-intent quality SLOs with paging thresholds. Gate: a simulated schema change in staging is caught by contract tests before ingestion. **Days 61–90 (owner: support lead with vendor account team).** Blameless review actions closed or explicitly re-dated; incident playbook per customer — contacts, safe-mode flags, comms templates — tested in a tabletop exercise. Renewal conversation uses the quality trend since the fix, including the uncomfortable weeks. Success is not "no incidents" but detection time shrinking from customer screenshots to our own monitors.
+
+### Sources
+
+- [Google SRE Book](https://sre.google/sre-book/table-of-contents/)
+- [OpenTelemetry Documentation](https://opentelemetry.io/docs/)
+
 ## Rubric
 
 - Containment by intent within 30 minutes — 20 pts

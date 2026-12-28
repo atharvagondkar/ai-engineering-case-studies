@@ -4,6 +4,9 @@
 <title>FDE: Scope Creep and Stakeholder Conflict Mid-Deployment · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="fde-scope-creep-and-stakeholder-conflict-mid-deployment">FDE: Scope Creep and Stakeholder Conflict Mid-Deployment</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; Forward Deployed Engineering &rsaquo; <span>FDE: Scope Creep and Stakeholder Conflict Mid-Deployment</span></nav><div class='page-meta'>Forward Deployed Engineering · 1,851 words · ~9 min read</div><article><h1 id="fde-scope-creep-and-stakeholder-conflict-mid-deployment">FDE: Scope Creep and Stakeholder Conflict Mid-Deployment</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Week 5 of an 8-week deployment (support agent for a logistics firm). The sponsor (VP Support) wants launch on date; the Head of Sales now demands the agent also handle quote generation; IT Security adds a new review requirement; the product manager at your vendor promised Sales' feature "should be easy". Your team: you + 1 engineer. Objective: deliver the committed scope on date, handle the new demands without destroying stakeholder relationships, and make trade-offs explicit with numbers. Constraints: contract SOW covers support intents only; quote generation touches pricing systems (new data, new risk); security review is genuinely required for the new data access.</p>
@@ -86,13 +89,39 @@
 <h2 id="structure">Structure</h2>
 <p>Protect the committed launch; quantify each new demand (effort, risk, dependency); offer sequenced options (phase 2 with dates) rather than refusals; surface the vendor PM's promise and resolve it internally, not in front of the customer. Scope creep is a prioritisation conversation wearing a technical costume.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Committed support launch (3 wks left, 6 eng-weeks)
+<figure class="diagram"><svg viewBox="0 0 860 572" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">Committed support launch (3 wks left, 6 eng-weeks)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">vs quote generation demand (4-6 wks + security review)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">sizing exhibit</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">steering decision (minuted)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">protect launch date, gates intact</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">phase 2: discovery sprint week 7,</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">security review pre-registered</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="542" text-anchor="middle">interim: draft quote emails from rep numbers</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Committed support launch (3 wks left, 6 eng-weeks)
       vs quote generation demand (4-6 wks + security review)
       -&gt; sizing exhibit -&gt; steering decision (minuted)
       -&gt; protect launch date, gates intact
       -&gt; phase 2: discovery sprint week 7,
          security review pre-registered
-      -&gt; interim: draft quote emails from rep numbers</code></pre>
+      -&gt; interim: draft quote emails from rep numbers</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="demand-sizing-exhibit">Demand sizing exhibit</h3>
 <div class='table-wrap'><table><thead><tr><th>Demand</th><th>Effort</th><th>Dependencies/risk</th><th>Impact if forced into week 8</th></tr></thead><tbody>
@@ -145,6 +174,20 @@ Quote value estimate: 140 reps x 6 hrs/week x $55/hr = $46k/week
 <p><strong>Security review expands to support scope re-approval?</strong> Evidence pack + architecture walkthrough; escalate via sponsor if timeline threatens launch, with risk statement.</p>
 <p><strong>Quote discovery reveals pricing data is a mess?</strong> Phase-2 scope becomes data-readiness first; Sales gets honest timeline instead of a broken agent.</p>
 <p><strong>Team morale under pressure?</strong> Protect buffer, celebrate launch milestone, rotate stakeholder-facing load.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="where-the-sequencing-argument-breaks">Where the sequencing argument breaks</h3>
+<p>Capacity is the hard wall: \(2\) engineers \(\times 3\) weeks \(=6\) engineer-weeks, committed work is exactly \(6\), and quote generation needs \(4\)–\(6\) weeks plus a \(3\)–\(4\) week security review for pricing data. Sensitivity analysis should attack each number the steering group will challenge. If quote generation were genuinely \(2\) weeks — pricing API already documented, discount rules simple — and security review could run in parallel inside existing approvals, absorbing it by trimming the \(1\)-week buffer and deferring training polish becomes arguable. The exhibit must show why that is not the case: discount-authority rules and a quote eval set are not optional extras, because a wrong quote is a financial commitment. Value sensitivity runs the other way. Sales pain is \(140\) reps \(\times 6\) hours/week $\times $55 = $46{,}200\(/week; even\)50\%$ automation is about $$23{,}000$/week. Support containment is worth an assumed $$180{,}000$/month, roughly $$41{,}500$/week. If quote automation could credibly capture $80\%$ of rep time — $$37{,}000$/week — and the support launch date were soft, slipping starts to win on arithmetic. The flip condition can be stated cleanly:</p>
+<div class="math-display">\[\text{slip if } V_{\text{quote}} \times \Delta t &gt; V_{\text{support}} \times \Delta t + C_{\text{credibility}},\]</div>
+<p>where \(\Delta t\) is the delay and \(C_{\text{credibility}}\) prices a missed board-visible date and SOW gates. With the case numbers, four weeks of delay forgoes about $$166{,}000$ of support value to gain earlier quote value that phase-2 sequencing only postpones, not destroys — that asymmetry is the argument. If reps actually spend $2$ hours a week on quotes, not $6$, quote value falls to about $$15{,}400$/week gross and even phase 2 should be re-scoped. Measuring rep time in the week-7 discovery sprint is therefore not bureaucracy; it is the number the whole trade rests on.</p>
+<h3 id="drill-the-interim-email-drafter-starts-inventing-prices">Drill: the interim email drafter starts inventing prices</h3>
+<p>Pre-mortem: the interim win — drafting quote emails from rep-provided numbers — drifts. A rep pastes partial numbers, the agent helpfully completes a total, and a customer receives a price nobody approved. Detection: numeric-consistency checking that every figure in a drafted email appears verbatim in the rep's input, blocking send on mismatch; sampling of \(50\) drafts weekly by sales operations, with any invented figure treated as a severity-two incident; and a hard product rule that the drafter has no pricing-system access, verified by tool-permission tests in CI. Rollback: disable the drafting feature flag, notify affected reps, identify sent emails containing unverifiable figures from logs, and let Sales leadership decide customer corrections. Re-enable only with the numeric verifier enforced server-side, not as a prompt instruction. This drill matters because interim wins are where scope creep re-enters wearing a helpful disguise; the boundary — rep numbers in, formatting out, no pricing access — is exactly what security approved.</p>
+<h3 id="30-60-90-across-the-launch-boundary">30-60-90 across the launch boundary</h3>
+<p><strong>Days 0–30 (owner: FDE).</strong> Protect the week-8 launch: eval hardening, canary, training, runbook, with the \(1\)-week buffer defended in steering. In parallel, week-7 quote discovery sprint measures actual rep quote time, audits pricing data quality, and pre-registers the security review. Gate: launch gates — containment and CSAT — met without borrowing buffer silently; any buffer consumption reported weekly. <strong>Days 31–60 (owner: sponsor, VP Support, with Head of Sales).</strong> Support agent in production; quote phase 2 scoped from discovery evidence, with eval design for discount rules and a security review already in flight rather than starting cold. Gate: written phase-2 scope, date, and success metric signed by both executives, so the earlier conflict does not replay. <strong>Days 61–90 (owner: vendor account lead).</strong> Build quote generation behind feature flags with pricing-tool permissions scoped per rep authority; canary to one sales region. Gate: quote accuracy on a judged set, zero unauthorised-discount quotes in shadow, and support metrics holding while attention shifts. The quarter ends with both launches owned, sequenced, and measured — and a steering cadence that makes the next demand a sizing exercise instead of a crisis.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://scrumguides.org/scrum-guide.html">The Scrum Guide</a></li>
+<li><a href="https://www.nist.gov/itl/ai-risk-management-framework">NIST AI Risk Management Framework</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Demands sized in effort/dependency/risk/value — 25 pts</li>
@@ -156,7 +199,7 @@ Quote value estimate: 140 reps x 6 hrs/week x $55/hr = $46k/week
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Week five of eight, capacity is exactly six engineer-weeks and committed work is six — there is no slack to absorb quote generation, which needs pricing integration and a security review, four to six weeks on its own. Sales' pain is real, about $46k a week in rep time, so the answer is sequencing, not refusal: support launches on date protecting $180k a month in containment value, quote discovery starts week seven, security review is pre-registered, and Sales gets quote-email drafting inside current approvals as an interim win. One steering meeting, one options page, decision minuted."</p></article><nav class='pager'><a href='0045-fde-production-incident-at-the-customer-site-agent-giving-wrong-answers.html'>&larr; FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</a><a class='next' href='0047-fde-data-access-and-acl-failure-in-an-enterprise-rag-deployment.html'>FDE: Data Access and ACL Failure in an Enterprise RAG Deployment &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#demand-sizing-exhibit'>Demand sizing exhibit</a><a class='toc-3' href='#negotiation-plan'>Negotiation plan</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#demand-sizing-exhibit'>Demand sizing exhibit</a><a class='toc-3' href='#negotiation-plan'>Negotiation plan</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#where-the-sequencing-argument-breaks'>Where the sequencing argument breaks</a><a class='toc-3' href='#drill-the-interim-email-drafter-starts-inventing-prices'>Drill: the interim email drafter starts inventing prices</a><a class='toc-3' href='#30-60-90-across-the-launch-boundary'>30-60-90 across the launch boundary</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

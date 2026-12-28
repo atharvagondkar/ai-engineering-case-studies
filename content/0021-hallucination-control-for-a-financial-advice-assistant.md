@@ -92,6 +92,29 @@ Model rounding/converting units wrongly (bps vs %); citing last year's tax slab;
 
 Abstention exhibit: asked about a newly launched fund whose data has not reached the product master, the assistant says the fee data is not yet verified, links the official factsheet, and offers a callback — rather than quoting a similar fund's expense ratio. Logged abstentions become the data-ops queue, so each honest 'not yet' shortens future ones.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Where the 0.15% figure breaks
+
+The headline wrong-figure rate is fragile to verifier recall, not to model eloquence. If the pre-verification error rate stays near the pure-LLM baseline of $3.8\%$ and the checker catches a fraction $c$ of bad numeric claims, residual error is approximately:
+
+$$r_{\mathrm{residual}} = 3.8\% \times (1-c)$$
+
+At the tested $c=96\%$, that gives $0.152\%$, matching the exhibit. The compliance target $r<0.2\%$ therefore needs $c>94.7\%$; a seemingly modest slip to $c=90\%$ — say a new factsheet format writes expense ratios as “85 bps” while the extractor expects percentages — lifts residual error to $0.38\%$, nearly double the limit. Volume converts that into harm: factual plus calculation intents are $60\%$ of $800{,}000$ monthly queries, and at two numeric claims per answer there are roughly $960{,}000$ claims, so $0.15\%$ is about $1{,}440$ wrong figures monthly, while $0.38\%$ is about $3{,}650$. Abstention has the opposite sensitivity. Raising abstention from $6\%$ to $12\%$ would presumably cut residual errors, but it sends another $48{,}000$ users monthly to factsheets or callbacks; if callback handling costs even $\$2$ each, that is $\$96{,}000$, dwarfing the $\$12.8$k inference bill. The flip point is therefore not “abstain more” but “abstain selectively”: if the extra abstentions are concentrated in tax-year and newly launched fund queries, they are cheap insurance; if they spread into plain exit-load lookups, the product has traded a compliance problem for a usefulness problem and template answers for the top factual intents become the better design. Cost sensitivity is comparatively dull: doubling verifier cost from $\$0.003$ to $\$0.006$ adds only $\$2{,}400$ monthly, so spending on a second, differently normalised checker is justified long before spending on a larger generator.
+
+### Pre-mortem: the stale tax slab that passes verification
+
+Imagine a mid-year tax change takes effect, the approved content library is updated, but the deterministic calculator still carries last year's slab table because its release train is monthly. The model narrates the calculator output faithfully, the verifier matches every number against tool output, and the system confidently gives wrong tax estimates for eleven days. Detection cannot rely on claim matching, because the source itself is wrong. The guardrails are therefore freshness alarms: calculator rule-table age $>7$ days after a gazette notification pages the tax-content owner; sampled audit disagreement between calculator output and independently maintained expected values above $0.5\%$ freezes the calculation intent; and a spike in user follow-ups containing “but the circular says” above twice the trailing median triggers review. Rollback here means disabling the tax-estimate intent to an abstention-plus-adviser route within one hour, reverting the calculator to the last signed rule version, then replaying audit logs to enumerate every affected answer for proactive correction. The same drill covers a product-master feed silently freezing NAVs: as-of timestamps older than one trading day on more than $1\%$ of factual answers should block those answers rather than merely footnote them.
+
+### 30-60-90 day operating plan
+
+Days 1–30, the AI engineering lead ships the router, tools and verifier for factual and calculation intents only, with Compliance owning the advice-boundary probe set; the gate is $100\%$ boundary compliance on probes, verifier recall at least $96\%$ on seeded errors, and p95 latency under $3$s at $10\%$ traffic. Days 31–60, the content operations manager brings education RAG and the abstention queue live, Data Ops owns product-master discrepancy triage, and the gate widens to wrong-figure rate below $0.2\%$ in the $400$-answer weekly audit with abstention held between $4\%$ and $8\%$. Days 61–90, the product manager and compliance officer jointly run a regulator-evidence rehearsal — reconstructing fifty sampled answers end to end from logs — while engineering adds bps/percentage and lakh/crore normalisation tests; full rollout requires audit reconstruction under one business day, zero unresolved stale-source alarms, and complaint tagging showing no intent above twice its baseline wrong-figure share.
+
+### Sources
+
+- Lewis et al., “Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks” — https://arxiv.org/abs/2005.11401
+- Min et al., “FActScore: Fine-grained Atomic Evaluation of Factual Precision in Long Form Text Generation” — https://arxiv.org/abs/2305.14251
+
 ## Rubric and 60–90s closing
 
 Strong: numbers-from-tools, claim verification, advice boundary, effective-date handling, auditability. Weak: RAG + disclaimer. Closing: "The model explains; systems of record supply every number. Factual queries hit tools, education hits approved content, arithmetic hits calculators, and a verifier blocks any numeric claim it cannot trace — with personalised advice routed to the licensed flow. That cuts wrong figures roughly twenty-five-fold and gives compliance an audit trail for every answer."

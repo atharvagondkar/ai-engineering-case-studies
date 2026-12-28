@@ -88,6 +88,35 @@ Latency budget blown by sequential (non-streaming) components; LLM hallucinating
 
 Handoff exhibit: when frustration is detected, the human agent receives transcript, authentication status, account summary and the exact point of failure before picking up, with a target pickup under 30 seconds. Callers rate these handoffs 4.3/5 in the hypothetical pilot, higher than cold transfers at 3.6, because nobody repeats their account number or story.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Containment is robust; the caller's patience is not
+
+Recompute the headline before defending it. A contained call saves USD $4.20-0.22=3.98$ dollars. At $55\%$ of $1.2$ million monthly calls, that is USD $2.63$ million, matching the exhibit. If containment disappoints and reaches only $35\%$, contained-call savings fall to about USD $1.67$ million, but the handoff benefit grows because more calls receive pre-authentication and summaries: $65\%\times1.2\mathrm{M}\times0.84\approx$ USD $0.66$ million. Total benefit is still roughly USD $2.33$ million monthly before platform fixed costs. Even $20\%$ containment yields about USD $0.96$ million plus USD $0.81$ million of handoff value. The business case therefore does not flip at $54\%$ instead of $55\%$; it flips when supposedly contained callers call back, complain, or abandon.
+
+$$S=1.2\mathrm{M}\left[c(4.20-0.22)+(1-c)(0.20\times4.20)\right]$$
+
+Cost sensitivity is similarly forgiving. Doubling TTS from USD $0.012$ to USD $0.024$ per minute adds $6.5\times0.012=$ USD $0.078$ per call, lifting AI cost to about USD $0.30$. That barely dents a USD $3.98$ gap. Latency is the sharper variable. The budget already sums to roughly $1.1$ seconds against a $1.2$-second “broken” threshold. One extra $300$ ms is associated in the case with about two points more abandonment or repetition; on $1.2$ million calls, two points is $24{,}000$ calls monthly. If p50 response gap exceeds $1.4$ seconds, or repeat calls within seven days rise by more than one point versus the human baseline, the recommendation flips from “expand containment” to “restrict the agent to outage status and authentication, and route transactions to people” until streaming is repaired. A native speech-to-speech model becomes attractive only if it reliably removes at least $300$ ms without weakening PCI separation or tool caps.
+
+### Drill: outage storm meets a slow TTS provider
+
+At 08:10 a regional outage multiplies arrivals while the TTS provider's first-audio latency doubles. Queues look healthy because sessions connect, but callers hear long silences, barge in, repeat account numbers, and hang up. The drill injects $3\times$ peak concurrency — about $1{,}170$ simultaneous sessions versus the planned $390$ — plus $600$ ms of extra TTS delay. Detection thresholds are response-gap p95 above $1.4$ seconds for ten minutes, barge-in interruption failure above $3\%$ of turns, authentication failure up five points, or abandonment above baseline by two points. Accent-cohort WER is watched separately; a cohort crossing twice the median blocks expansion for that cohort even during the incident.
+
+Rollback protects trust before containment. Switch affected area codes to a pre-generated outage message with callback offers, fail TTS over to the second provider, disable plan changes and payments, and keep only status, authentication and warm transfer. If gaps remain above threshold for another fifteen minutes, route new calls to IVR-plus-human queues rather than letting the agent improvise through silence. Restore transaction intents in $10\%$ traffic steps only after p95 gap, CSAT sampling and repeat-call proxies return inside gates.
+
+### 30-60-90 days
+
+**Days 1–30 — Telephony Lead and Dialogue Lead.** Instrument every latency span, barge-in, slot confidence and handoff reason; run English and Spanish shadow calls. Gate: p50 gap at or below $1.1$ seconds, p95 below $1.4$, and no card digits appearing in transcript logs during PCI tests.
+
+**Days 31–60 — Contact-Centre Operations Manager and Compliance Lead.** Launch billing and outage intents to $10\%$ of eligible calls, with frustration-triggered transfer under $30$ seconds. Gate: CSAT at least $4.1/5$, seven-day repeats no worse than human handling, and no accent cohort above twice median WER.
+
+**Days 61–90 — Product Manager and Workforce Planner.** Add plan changes and booking, tune speculative generation, and reforecast staffing from observed containment rather than the $55\%$ hope. Gate: containment above $45\%$ without repeat-call inflation; otherwise keep the narrower intent set and bank the handoff savings.
+
+### Sources
+
+- [Radford et al., “Robust Speech Recognition via Large-Scale Weak Supervision”](https://arxiv.org/abs/2212.04356)
+- [Rosenberg et al., “SIP: Session Initiation Protocol,” RFC 3261](https://www.rfc-editor.org/rfc/rfc3261)
+
 ## Rubric and 60–90s closing
 
 Strong: streaming latency budget, state machine + tools, PCI separation, warm handoff, repeat-call guardrail, accent-cohort eval. Weak: "connect Whisper to GPT to TTS". Closing: "Stream everything — partial ASR, speculative LLM, sentence-level TTS — to keep gaps near a second; run transactions as a state machine with tool-enforced caps; hand off warm with authentication and summary intact. At roughly twenty-two cents per contained call versus $4.20 human, 55% containment is worth millions monthly, provided CSAT and repeat calls gate the rollout."

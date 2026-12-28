@@ -4,6 +4,9 @@
 <title>Hallucination Control for a Financial Advice Assistant · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="hallucination-control-for-a-financial-advice-assistant">Hallucination Control for a Financial Advice Assistant</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Hallucination Control for a Financial Advice Assistant</span></nav><div class='page-meta'>AI Engineering Cases · 1,439 words · ~7 min read</div><article><h1 id="hallucination-control-for-a-financial-advice-assistant">Hallucination Control for a Financial Advice Assistant</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Assistant for a retail investing platform: explains products, answers "what is the exit load / expense ratio / tax treatment", helps users understand their portfolio. It must not invent figures, must not give personalised regulated advice unless licensed flow, must show sources and as-of dates. Hypothetical: 800k queries/month, wrong-figure rate target &lt;0.2% of factual claims, regulator-auditable logs, latency p95 &lt;3s.</p>
@@ -90,7 +93,33 @@
 <p><strong>Compliance layer:</strong> Disclaimers by intent (not blanket fine print), audit log per answer (sources, tool outputs, model/prompt versions), content library versioning with compliance sign-off workflow, periodic sampling review by compliance team with authority to disable intents.</p>
 <p><strong>Personalisation guardrail:</strong> Portfolio-aware explanations allowed ("your fund X has exit load Y"); recommendations ("you should sell X") blocked outside licensed flow; language classifier checks output for recommendation phrasing.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Query -&gt; intent router
+<figure class="diagram"><svg viewBox="0 0 860 404" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Query</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">intent router</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">[Factual] [Education] [Calculation] [Advice]</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">tools/SQL approved RAG deterministic boundary</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">as-of +citations calculator adviser handoff</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="374" text-anchor="middle">numeric claim verifier</text>
+<line class="dg-arrow" x1="258" y1="370" x2="306" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">match? --no</text>
+<line class="dg-arrow" x1="554" y1="370" x2="602" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="350" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="374" text-anchor="middle">block/regen</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Query -&gt; intent router
    +-----------+------------+-------------+-----------+
    v           v            v             v
 [Factual]  [Education]  [Calculation]  [Advice]
@@ -98,11 +127,11 @@ tools/SQL  approved RAG  deterministic  boundary +
 +as-of     +citations    calculator     adviser handoff
    +-----------+------------+
                v
-   numeric claim verifier -&gt; match? --no--&gt; block/regen</code></pre>
+   numeric claim verifier -&gt; match? --no--&gt; block/regen</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Query mix (hypothetical)</td><td>Factual 45%, education 30%, calculation 15%, advice-seeking 10%</td><td>Tools/RAG/calculator cover 90% deterministically-grounded</td></tr>
-<tr><td>Cost/query</td><td>Router small model $0.001 + generation 4k tok $0.012 + verifier $0.003</td><td>~$0.016; 800k/mo ≈ $12.8k/mo</td></tr>
+<tr><td>Cost/query</td><td>Router small model \(0.001 + generation 4k tok\)0.012 + verifier $0.003</td><td>~\(0.016; 800k/mo ≈\)12.8k/mo</td></tr>
 <tr><td>Wrong-figure rate</td><td>Baseline pure-LLM (hypothetical eval): 3.8% claims wrong</td><td>Tools+verifier: 0.15% — 25× reduction</td></tr>
 <tr><td>Verifier catch rate</td><td>Numeric claims extracted and matched</td><td>96% of seeded wrong numbers blocked in test</td></tr>
 <tr><td>Abstention rate</td><td>Low-confidence/conflict cases</td><td>6% of queries; user satisfaction on abstentions 3.9/5 vs 2.1/5 for wrong answers</td></tr>
@@ -131,10 +160,24 @@ tools/SQL  approved RAG  deterministic  boundary +
 <p><strong>Q: Verifier blocks a correct answer (formatting mismatch).</strong> Normalisation layer (₹1.5 lakh = 150,000) and human-audit feedback; block rate monitored as quality metric.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Abstention exhibit: asked about a newly launched fund whose data has not reached the product master, the assistant says the fee data is not yet verified, links the official factsheet, and offers a callback — rather than quoting a similar fund's expense ratio. Logged abstentions become the data-ops queue, so each honest 'not yet' shortens future ones.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="where-the-0-15-figure-breaks">Where the 0.15% figure breaks</h3>
+<p>The headline wrong-figure rate is fragile to verifier recall, not to model eloquence. If the pre-verification error rate stays near the pure-LLM baseline of \(3.8\%\) and the checker catches a fraction \(c\) of bad numeric claims, residual error is approximately:</p>
+<div class="math-display">\[r_{\mathrm{residual}} = 3.8\% \times (1-c)\]</div>
+<p>At the tested \(c=96\%\), that gives \(0.152\%\), matching the exhibit. The compliance target \(r&lt;0.2\%\) therefore needs \(c&gt;94.7\%\); a seemingly modest slip to \(c=90\%\) — say a new factsheet format writes expense ratios as “85 bps” while the extractor expects percentages — lifts residual error to \(0.38\%\), nearly double the limit. Volume converts that into harm: factual plus calculation intents are \(60\%\) of \(800{,}000\) monthly queries, and at two numeric claims per answer there are roughly \(960{,}000\) claims, so \(0.15\%\) is about \(1{,}440\) wrong figures monthly, while \(0.38\%\) is about \(3{,}650\). Abstention has the opposite sensitivity. Raising abstention from \(6\%\) to \(12\%\) would presumably cut residual errors, but it sends another \(48{,}000\) users monthly to factsheets or callbacks; if callback handling costs even $$2\(each, that is\)$96{,}000$, dwarfing the $$12.8$k inference bill. The flip point is therefore not “abstain more” but “abstain selectively”: if the extra abstentions are concentrated in tax-year and newly launched fund queries, they are cheap insurance; if they spread into plain exit-load lookups, the product has traded a compliance problem for a usefulness problem and template answers for the top factual intents become the better design. Cost sensitivity is comparatively dull: doubling verifier cost from $$0.003$ to $$0.006\(adds only\)$2{,}400$ monthly, so spending on a second, differently normalised checker is justified long before spending on a larger generator.</p>
+<h3 id="pre-mortem-the-stale-tax-slab-that-passes-verification">Pre-mortem: the stale tax slab that passes verification</h3>
+<p>Imagine a mid-year tax change takes effect, the approved content library is updated, but the deterministic calculator still carries last year's slab table because its release train is monthly. The model narrates the calculator output faithfully, the verifier matches every number against tool output, and the system confidently gives wrong tax estimates for eleven days. Detection cannot rely on claim matching, because the source itself is wrong. The guardrails are therefore freshness alarms: calculator rule-table age \(&gt;7\) days after a gazette notification pages the tax-content owner; sampled audit disagreement between calculator output and independently maintained expected values above \(0.5\%\) freezes the calculation intent; and a spike in user follow-ups containing “but the circular says” above twice the trailing median triggers review. Rollback here means disabling the tax-estimate intent to an abstention-plus-adviser route within one hour, reverting the calculator to the last signed rule version, then replaying audit logs to enumerate every affected answer for proactive correction. The same drill covers a product-master feed silently freezing NAVs: as-of timestamps older than one trading day on more than \(1\%\) of factual answers should block those answers rather than merely footnote them.</p>
+<h3 id="30-60-90-day-operating-plan">30-60-90 day operating plan</h3>
+<p>Days 1–30, the AI engineering lead ships the router, tools and verifier for factual and calculation intents only, with Compliance owning the advice-boundary probe set; the gate is \(100\%\) boundary compliance on probes, verifier recall at least \(96\%\) on seeded errors, and p95 latency under \(3\)s at \(10\%\) traffic. Days 31–60, the content operations manager brings education RAG and the abstention queue live, Data Ops owns product-master discrepancy triage, and the gate widens to wrong-figure rate below \(0.2\%\) in the \(400\)-answer weekly audit with abstention held between \(4\%\) and \(8\%\). Days 61–90, the product manager and compliance officer jointly run a regulator-evidence rehearsal — reconstructing fifty sampled answers end to end from logs — while engineering adds bps/percentage and lakh/crore normalisation tests; full rollout requires audit reconstruction under one business day, zero unresolved stale-source alarms, and complaint tagging showing no intent above twice its baseline wrong-figure share.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li>Lewis et al., “Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks” — https://arxiv.org/abs/2005.11401</li>
+<li>Min et al., “FActScore: Fine-grained Atomic Evaluation of Factual Precision in Long Form Text Generation” — https://arxiv.org/abs/2305.14251</li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: numbers-from-tools, claim verification, advice boundary, effective-date handling, auditability. Weak: RAG + disclaimer. Closing: "The model explains; systems of record supply every number. Factual queries hit tools, education hits approved content, arithmetic hits calculators, and a verifier blocks any numeric claim it cannot trace — with personalised advice routed to the licensed flow. That cuts wrong figures roughly twenty-five-fold and gives compliance an audit trail for every answer."</p></article><nav class='pager'><a href='0020-synthetic-eval-data-without-fooling-yourself.html'>&larr; Synthetic Eval Data Without Fooling Yourself</a><a class='next' href='0022-fine-tune-a-small-model-to-replace-a-frontier-api.html'>Fine-Tune a Small Model to Replace a Frontier API &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#where-the-0-15-figure-breaks'>Where the 0.15% figure breaks</a><a class='toc-3' href='#pre-mortem-the-stale-tax-slab-that-passes-verification'>Pre-mortem: the stale tax slab that passes verification</a><a class='toc-3' href='#30-60-90-day-operating-plan'>30-60-90 day operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

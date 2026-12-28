@@ -89,6 +89,35 @@ Fabricated or misattributed citations; workers echoing the same underlying wire 
 **Q: Report needed in 90 seconds.** Quick tier: 3 workers, small models, fewer sources, explicit "preliminary" labelling with upgrade path.
 **Q: A cited page changes after report delivery.** Store fetched snapshot hash + excerpt; citations resolve to the snapshot, with live link secondary.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### What would have to change to break the economics?
+
+The Standard report is not comfortably inside its ceiling; it is one extra loop away from breaching it. At USD $1.23$ against a USD $1.50$ cap, headroom is only USD $0.27$, or $18\%$. The optional second gap-fill round costs USD $0.35$, so enabling it by default gives USD $1.23+0.35=1.58$ and flips the recommendation: gap-filling belongs on Deep, or on Standard only when the first synthesis leaves a named sub-question unanswered. Worker arithmetic is equally tight. Ten workers taking $12$ steps each cost USD $0.43$, hence about USD $0.0036$ per worker-step. Moving from $10$ to $12$ workers adds roughly USD $0.09$, taking the report to USD $1.32$; that is affordable, but $16$ workers would consume almost all remaining headroom before synthesis. Likewise, the small-worker blended price can rise from USD $0.40$ to about USD $0.65$ per million tokens before workers alone push the total through USD $1.50$.
+
+$$C_{\mathrm{report}}=0.43+0.35+0.20+0.25=1.23,\qquad C_{\mathrm{flip}}=1.50$$
+
+Cache performance is less decisive than it first looks. If the USD $0.25$ search-and-fetch line already reflects a $35\%$ hit rate, losing the cache entirely raises that line to $0.25/(1-0.35)\approx0.38$ dollars, for a total near USD $1.36$. Painful at $30{,}000$ reports daily — roughly USD $4{,}000$ extra per day — but not a design flip. Citation quality flips sooner. With about $120$ claims per report, the verified unsupported rate of $1.6\%$ still means $1.9$ unsupported claims in an average report; at the $2\%$ target it is $2.4$. Removing the verifier returns the rate to $7.8\%$, or $9.4$ claims. So the verifier is not an optional USD $0.20$ garnish: if its measured rate exceeds $2\%$ on audited reports, Standard should lose its “cited” promise until fixed, even if cost and latency look excellent.
+
+### Pre-mortem: one wire story wearing five costumes
+
+Imagine an Indonesian EV-charging report whose market-size section cites five apparently independent pages. Four syndicate the same press release, and an SEO farm has paraphrased it with a larger number. Workers return mutually reinforcing briefs, synthesis sounds confident, and entailment checking passes because each sentence really is supported by its span. The failure is provenance collapse, not fabrication. Detection therefore cannot stop at claim-versus-span checks. Alert when more than $30\%$ of key claims trace to one registrable domain or one near-duplicate text cluster, when the share of primary sources for key claims falls below $40\%$, or when audited unsupported claims exceed $2\%$ over a rolling $500$ reports. A weekly human citation audit samples $100$ claims, stratified toward recommendations and tables.
+
+Rollback is staged. First, quarantine the implicated domains and duplicate clusters from sole support, forcing workers to find primary filings or regulator data. Second, disable the extra gap-fill round if it is amplifying the same sources. Third, revert the verifier or source-scoring version named in the report audit trail and regenerate affected reports free. If unsupported claims exceed $4\%$, pause Deep-tier sales claims, keep Quick clearly labelled preliminary, and do not restore marketing language until two consecutive audits pass.
+
+### 30-60-90 days
+
+**Days 1–30 — Research Platform Lead, with the Evaluation Lead.** Ship budget enforcement, snapshot hashes, source-cluster deduplication and per-report cost attribution. Gate: at least $95\%$ of Standard reports finish under USD $1.50$, p95 latency stays under $11$ minutes, and every delivered claim resolves to a stored span.
+
+**Days 31–60 — Search Infrastructure Engineer and Trust Lead.** Tune cache TTLs by source type, add domain-concentration dashboards, and run the $200$-question expert set plus SEO-spam adversarial set. Gate: unsupported claims below $2\%$, no key claim supported only by a low-quality source in audit, and cache hit rate at or above $30\%$ without stale-current-fact incidents.
+
+**Days 61–90 — Product Manager and Finance Partner.** Test whether users pay for Deep gap-filling, precompute only proven trending topics, and negotiate search volume from observed query mix. Gate: Deep attach rate covers its USD $0.35$ incremental loop, gross cost per retained user falls, and citation complaints remain below one per $10{,}000$ reports.
+
+### Sources
+
+- [Anthropic, “How we built our multi-agent research system”](https://www.anthropic.com/engineering/multi-agent-research-system)
+- [Yao et al., “ReAct: Synergizing Reasoning and Acting in Language Models”](https://arxiv.org/abs/2210.03629)
+
 ## Rubric and 60–90s closing
 
 Strong: evidence-brief compression, parallel workers, claim-level verification, budget tiers, source-quality scoring. Weak: one agent browsing sequentially into a giant context. Closing: "Plan the research, fan out parallel workers that return cited evidence briefs instead of raw pages, synthesise centrally, then verify every claim against its source before delivery. Model routing by role keeps a standard report near $1.20 and six minutes, and the verifier is what makes the citations trustworthy enough to act on."

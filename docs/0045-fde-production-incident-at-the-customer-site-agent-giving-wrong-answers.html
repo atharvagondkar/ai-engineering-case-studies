@@ -4,6 +4,9 @@
 <title>FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="fde-production-incident-at-the-customer-site-agent-giving-wrong-answers">FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; Forward Deployed Engineering &rsaquo; <span>FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</span></nav><div class='page-meta'>Forward Deployed Engineering · 1,836 words · ~9 min read</div><article><h1 id="fde-production-incident-at-the-customer-site-agent-giving-wrong-answers">FDE: Production Incident at the Customer Site — Agent Giving Wrong Answers</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Three weeks after launch, the customer's support lead escalates: the agent you deployed is <strong>giving wrong delivery-date answers</strong> — screenshots attached, two enterprise clients affected, sponsor asking "can we trust this thing?" You are the FDE on site. Traffic 25k conversations/day. Objective: contain, scope, fix, and restore trust with evidence — in the customer's building, under their incident process, without defensiveness. Constraints: customer owns the data and the customer relationship; your vendor's reputation and renewal are on the line; root cause unknown at escalation time.</p>
@@ -86,13 +89,45 @@
 <h2 id="structure">Structure</h2>
 <p>Contain by intent, scope from logs, root-cause across data/model/prompt/tool layers, fix with eval proof, communicate on a cadence the sponsor sets. Presence matters: be in the room, bring numbers, never blame the customer's data in the first meeting even if it is the customer's data.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Escalation -&gt; safe-mode delivery-date intent (T+30m)
+<figure class="diagram"><svg viewBox="0 0 860 572" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">Escalation</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">safe-mode delivery-date intent (T+30m)</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">reproduce + pull logs (release/records/tools)</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">scope: sample 400</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">~1,450 affected</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">root cause: ERP timezone shift (+5:30)</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">fix: tz-normalise + contract test + drift monitor</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">replay affected</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">correction list</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="542" text-anchor="middle">eval + shadow + canary re-enable, daily reports</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Escalation -&gt; safe-mode delivery-date intent (T+30m)
       -&gt; reproduce + pull logs (release/records/tools)
       -&gt; scope: sample 400 -&gt; ~1,450 affected
       -&gt; root cause: ERP timezone shift (+5:30)
       -&gt; fix: tz-normalise + contract test + drift monitor
       -&gt; replay affected -&gt; correction list
-      -&gt; eval + shadow + canary re-enable, daily reports</code></pre>
+      -&gt; eval + shadow + canary re-enable, daily reports</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="timeline-first-24-hours">Timeline (first 24 hours)</h3>
 <div class='table-wrap'><table><thead><tr><th>Time</th><th>Action</th></tr></thead><tbody>
@@ -145,6 +180,20 @@ Root cause found: ERP export timezone shift (+5:30) after customer
 <p><strong>Affected enterprise client demands explanation?</strong> Support account team with timeline, affected orders list, correction confirmation; FDE available for technical session.</p>
 <p><strong>Wrong answers found in another intent during scoping?</strong> Widen safe-mode, re-scope, update sponsor same day — no surprises later.</p>
 <p><strong>Renewal conversation next month?</strong> Incident handled transparently with prevention evidence usually strengthens it; bring quality trend since fix.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="the-scope-estimate-is-only-as-good-as-the-sample">The scope estimate is only as good as the sample</h3>
+<p>The headline — about \(1{,}450\) affected conversations — comes from \(6{,}300\) conversations in a \(38\)-hour window times a sampled wrong-date rate of \(23\%\) from \(400\) judged answers. That rate carries a confidence interval near \(\pm 4\) points, so the honest range is roughly</p>
+<div class="math-display">\[6{,}300 \times 0.19 \approx 1{,}200 \quad\text{to}\quad 6{,}300 \times 0.27 \approx 1{,}700\]</div>
+<p>affected conversations, and the sponsor should hear the range, not false precision. Sensitivity to the window is sharper: if the pipeline change actually landed \(12\) hours earlier than logs first suggest, the suspect set grows to about \(8{,}300\) conversations and affected estimates rise toward \(1{,}900\); if the timezone shift only corrupted orders after \(18{:}30\) UTC, as the root cause implies, the truly exposed subset is smaller and the \(23\%\) sample rate already reflects that mixture. Sampling bias is the trap: screenshots came disproportionately from enterprise clients, so a sample drawn from escalations would overstate harm, while a purely random sample might understate enterprise impact — hence stratifying the \(400\) by segment, which is how the roughly \(210\) enterprise figure should be derived. Decision sensitivity: safe-mode for one intent is right while wrong answers are localised to delivery dates at \(16\%\) of \(25{,}000\) daily conversations. If scoping finds a second intent above, say, \(5\%\) wrong, or the wrong rate exceeds \(40\%\) suggesting something beyond a date shift, the calculus flips toward broader shutdown, because the failure is no longer understood. Conversely, if the wrong rate were \(2\%\), safe-mode plus correction list would be proportionate and a full incident posture would waste trust rather than build it.</p>
+<h3 id="drill-the-fix-passes-eval-the-next-export-breaks-differently">Drill: the fix passes eval, the next export breaks differently</h3>
+<p>Pre-mortem: a month later the ERP export changes column order; ingestion maps a ship-date field into the delivery-date field, and dates are wrong again but plausible — no past dates, nothing beyond \(60\) days — so the sanity verifier stays silent. Detection must therefore watch distributions, not just implausible values: the drift monitor alerts when the median computed delivery offset shifts by more than \(2\) hours or the share of orders with offset exactly at a boundary value jumps by \(5\) points day over day; contract tests on the export schema fail the ingestion job if field names, types, or timezone offsets change without a version bump; and a daily judged sample of \(100\) delivery-date answers pages the on-call if wrong answers exceed \(2\%\). Rollback mirrors the original incident, faster this time: safe-mode the intent, pin ingestion to the last known-good export snapshot, replay affected conversations to build the correction list, and notify account teams with affected order IDs. The drill is run quarterly with the customer's incident commander, because a rollback that exists only in a runbook nobody has executed is a hypothesis.</p>
+<h3 id="30-60-90-from-incident-to-operating-rhythm">30-60-90: from incident to operating rhythm</h3>
+<p><strong>Days 0–30 (owner: FDE, customer incident commander approving).</strong> Daily quality reports to the sponsor for two weeks, then weekly; timezone-boundary eval cases (\(150\)) added permanently; re-enable only after \(\geq 98\%\) on the delivery intent, \(12\) hours shadow, and a \(10\%\) canary with wrong-answer sampling. Gate: sampled wrong-date rate below \(1\%\) for seven consecutive days. <strong>Days 31–60 (owner: customer data platform lead).</strong> Extend contract tests and drift monitors to every feed the agent consumes, not just ERP dates; define per-intent quality SLOs with paging thresholds. Gate: a simulated schema change in staging is caught by contract tests before ingestion. <strong>Days 61–90 (owner: support lead with vendor account team).</strong> Blameless review actions closed or explicitly re-dated; incident playbook per customer — contacts, safe-mode flags, comms templates — tested in a tabletop exercise. Renewal conversation uses the quality trend since the fix, including the uncomfortable weeks. Success is not "no incidents" but detection time shrinking from customer screenshots to our own monitors.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://sre.google/sre-book/table-of-contents/">Google SRE Book</a></li>
+<li><a href="https://opentelemetry.io/docs/">OpenTelemetry Documentation</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Containment by intent within 30 minutes — 20 pts</li>
@@ -156,7 +205,7 @@ Root cause found: ERP export timezone shift (+5:30) after customer
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Escalation at T-zero, delivery-date intent in safe-mode within thirty minutes, healthy traffic untouched. Log scoping: about 6,300 conversations in the suspect window, 23% wrong in sampled answers, roughly 1,450 affected including 210 enterprise. Root cause was a timezone shift in the ERP export — the agent reported shifted source data faithfully, which is still our problem to fix. We normalise timestamps at ingestion, add a contract test on the export, a sanity verifier on implausible dates, and a drift monitor. Re-enable is eval-gated with timezone-boundary cases, and the sponsor gets daily quality reports for two weeks."</p></article><nav class='pager'><a href='0044-fde-eval-gate-fails-two-days-before-the-customer-launch.html'>&larr; FDE: Eval Gate Fails Two Days Before the Customer Launch</a><a class='next' href='0046-fde-scope-creep-and-stakeholder-conflict-mid-deployment.html'>FDE: Scope Creep and Stakeholder Conflict Mid-Deployment &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#timeline-first-24-hours'>Timeline (first 24 hours)</a><a class='toc-3' href='#scoping-maths-hypothetical'>Scoping maths (hypothetical)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#timeline-first-24-hours'>Timeline (first 24 hours)</a><a class='toc-3' href='#scoping-maths-hypothetical'>Scoping maths (hypothetical)</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#the-scope-estimate-is-only-as-good-as-the-sample'>The scope estimate is only as good as the sample</a><a class='toc-3' href='#drill-the-fix-passes-eval-the-next-export-breaks-differently'>Drill: the fix passes eval, the next export breaks differently</a><a class='toc-3' href='#30-60-90-from-incident-to-operating-rhythm'>30-60-90: from incident to operating rhythm</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

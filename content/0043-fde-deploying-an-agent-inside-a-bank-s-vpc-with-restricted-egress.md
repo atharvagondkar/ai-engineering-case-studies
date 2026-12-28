@@ -110,6 +110,29 @@ Whichever cloud the bank already governs; FDE work is fitting their control plan
 **GPU quota denied?** Fallback: smaller 14B model on available GPUs with quality re-eval, or private-endpoint for more tiers with security negotiation. Timeline impact stated early.
 **Incident: agent drafts wrong client advice?** Kill-switch per feature, SIEM logs identify affected drafts, RM notification, model-risk incident process — rehearsed before pilot.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### When does the in-VPC premium stop being the price of admission?
+
+The capacity case is $1{,}200$ RMs $\times 25$ tasks/day $=30{,}000$ tasks, peak $1.5$ tasks/second, about $5{,}000$ tokens/second sustained with $2\times$ bursts, served by $3$ active H100s plus $1$ redundant at roughly $\$6{,}900$/month versus $\$4{,}500$ API-equivalent. Stress each input. If RMs actually run $50$ tasks/day — plausible if meeting-note drafting becomes habitual — peak demand doubles to about $10{,}000$ tokens/second, the $3$ active GPUs saturate, and queueing latency, not quality, becomes the complaint; the fleet must grow to $6$ active plus redundancy, still inside the $8$-GPU quota but leaving nothing for eval or batch. If per-task context grows from $2{,}800$ input tokens to $6{,}000$ because portfolio summaries ingest longer histories, token rate rises by a factor near
+
+$$\frac{6{,}000+500}{2{,}800+500}\approx 1.97,$$
+
+the same cliff by another route. Cost flips differently: the in-VPC premium is about $1.5\times$ at assumed volume, but GPUs are a fixed cost while API pricing is variable, so at one-third of forecast usage the premium approaches $4.6\times$ and the sponsor should be told the pilot is buying control, not efficiency. The architectural flip point is not cost at all, though. If security accepts a private endpoint for client data under no-retention terms, the in-VPC $32$B model loses its reason to exist for most tasks and the design simplifies to endpoint plus in-VPC index. If security rejects even policy Q&A over an endpoint, nothing breaks — the same in-VPC model serves both — but quality on hard policy reasoning must be re-measured, because the eval pack's $<1\%$ unsupported-claim target was presumably set expecting retrieval grounding to compensate. Finally, if GPU quota arrives at $4$ rather than $8$, the plan survives only by dropping redundancy or batch work; below $4$, the $14$B fallback changes the quality conversation with model risk entirely.
+
+### Drill: a client document tries to exfiltrate the portfolio
+
+Pre-mortem: a client-supplied PDF contains embedded instructions telling the agent to summarise other clients' holdings into the meeting notes. The control stack — tool allowlist with per-tool data-tier permissions, per-RM identity propagation to document ACLs, output DLP — should make this fail, but the drill assumes one layer is misconfigured after an update. Detection thresholds: DLP scanner flags any output containing account identifiers not present in the requesting RM's book, alerting to the security operations centre on the first occurrence, not the tenth; tool-call anomaly monitoring pages if a single session touches more than $3$ distinct client IDs; and SIEM queries run hourly for retrieval events where document ACL group and RM group do not intersect, with any hit treated as an incident. Rollback: disable the document-ingestion feature flag for client-supplied files, revert orchestration to the previous signed artifact from the bank registry, preserve SIEM logs immutably for model-risk and security review, and identify every draft produced since the suspect deploy. RMs whose drafts are affected are notified through compliance, not by the vendor. Re-enable requires the injection test suite — including this exact document pattern — passing in the bank's dev account and a pen-test retest of the tool-permission boundary.
+
+### 30-60-90 inside the bank's control plane
+
+**Days 0–30 (owner: bank security architect, FDE drafting).** Egress inventory signed off, data-flow diagram and threat model through architecture review, GPU quota requested on day one because its $4$-week approval is the critical path. Gate: zero unlisted egress points in a network-flow audit of the dev account. **Days 31–60 (owner: model-risk lead with FDE).** Build in the bank dev account; run the $600$-task eval pack, hallucination measurement on policy Q&A, and fairness checks on client-facing drafts. Gate: unsupported claims $<1\%$ and citation accuracy reported per data tier, not blended. **Days 61–90 (owner: RM business sponsor).** Pen test and remediation, model-risk committee submission, pilot with $100$ RMs. Gates: no unresolved high-severity pen-test findings, p95 task latency within the target used for the $4{,}200$ tokens/second/GPU assumption, and SIEM log completeness verified by sampling $100$ sessions end to end. Expansion beyond $100$ RMs waits for those gates, however enthusiastic the sponsor is; in a bank, the approval pattern is the product.
+
+### Sources
+
+- [Efficient Memory Management for Large Language Model Serving with PagedAttention](https://arxiv.org/abs/2309.06180)
+- [NIST SP 800-207: Zero Trust Architecture](https://csrc.nist.gov/publications/detail/sp/800-207/final)
+
 ## Rubric
 
 - Egress inventory zero-internet design, tier-split workloads — 25 pts

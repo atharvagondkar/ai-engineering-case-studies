@@ -4,6 +4,9 @@
 <title>Personal Assistant With Long-Term Memory · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="personal-assistant-with-long-term-memory">Personal Assistant With Long-Term Memory</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Personal Assistant With Long-Term Memory</span></nav><div class='page-meta'>AI Engineering Cases · 1,414 words · ~7 min read</div><article><h1 id="personal-assistant-with-long-term-memory">Personal Assistant With Long-Term Memory</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A personal assistant used daily for years: remembers preferences, people, projects, past decisions; must not confuse users, must forget on request, must not surface sensitive memories in wrong contexts (work vs family, shared device). Hypothetical: 2M users, 25 messages/day each, memory store growing ~40 facts/user/month. Constraints: privacy regulation (export/delete), latency p95 &lt;2s, memory must improve answers measurably or it is surveillance without benefit.</p>
@@ -90,18 +93,66 @@
 <p><strong>Forgetting:</strong> Delete = hard delete from stores + embedding index + derived summaries, verified by canary queries; export = full JSON. Decay: preferences not reconfirmed in 12 months downgraded; episodic detail summarised then raw deleted per retention policy.</p>
 <p><strong>Isolation:</strong> Per-user encryption keys (envelope encryption), memory retrieval scoped by authenticated user ID in code, never by model discretion; shared-device mode requires profile unlock before personal memory loads.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Conversation -&gt; extractor -&gt; policy filter -&gt; dedupe/
+<figure class="diagram"><svg viewBox="0 0 860 582" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="38" text-anchor="middle">Conversation</text>
+<line class="dg-arrow" x1="184" y1="34" x2="232" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="38" text-anchor="middle">extractor</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="38" text-anchor="middle">policy filter</text>
+<line class="dg-arrow" x1="628" y1="34" x2="676" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="38" text-anchor="middle">dedupe/</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">contradiction check</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">memory tiers</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">[working][episodic][semantic facts][procedural]</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="271" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="296" text-anchor="middle">Query</text>
+<line class="dg-arrow" x1="258" y1="291" x2="306" y2="291" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="266" width="240" height="50" rx="10"/>
+<text class="dg-text" x="430" y="287" text-anchor="middle">scoped retrieval (user ID in</text>
+<text class="dg-text" x="430" y="304" text-anchor="middle">code)</text>
+<line class="dg-arrow" x1="554" y1="291" x2="602" y2="291" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="271" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="296" text-anchor="middle">top-8 dated</text>
+<line class="dg-arrow" x1="430" y1="320" x2="430" y2="354" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="360" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="384" text-anchor="middle">memories</text>
+<line class="dg-arrow" x1="406" y1="380" x2="454" y2="380" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="360" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="384" text-anchor="middle">answer only if relevant</text>
+<line class="dg-arrow" x1="430" y1="404" x2="430" y2="438" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="444" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="468" text-anchor="middle">Delete request</text>
+<line class="dg-arrow" x1="406" y1="464" x2="454" y2="464" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="444" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="468" text-anchor="middle">hard delete stores+index+summaries</text>
+<line class="dg-arrow" x1="430" y1="488" x2="430" y2="522" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="528" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="552" text-anchor="middle">canary query verifies forgetting</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Conversation -&gt; extractor -&gt; policy filter -&gt; dedupe/
       contradiction check -&gt; memory tiers
       [working][episodic][semantic facts][procedural]
 Query -&gt; scoped retrieval (user ID in code) -&gt; top-8 dated
       memories -&gt; answer only if relevant
 Delete request -&gt; hard delete stores+index+summaries
-      -&gt; canary query verifies forgetting</code></pre>
+      -&gt; canary query verifies forgetting</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Memory volume</td><td>2M users × 40 facts/mo × 12</td><td>~960M facts/year; ~200 bytes + 1KB embedding each ≈ 1.1TB</td></tr>
 <tr><td>Retrieval cost</td><td>ANN search per message, top-8 injection ~600 tok</td><td>+$0.002/message LLM context cost</td></tr>
-<tr><td>Extraction cost</td><td>1 small-model call/conversation (~6/user/day)</td><td>12M calls/day × $0.0015 = $18k/day</td></tr>
+<tr><td>Extraction cost</td><td>1 small-model call/conversation (~6/user/day)</td><td>12M calls/day × \(0.0015 =\)18k/day</td></tr>
 <tr><td>Latency</td><td>Memory retrieval parallel with intent classification</td><td>+120ms p95, inside 2s budget</td></tr>
 <tr><td>Benefit (hypothetical A/B)</td><td>Task success with memory 81% vs 74%; repeat-info requests −38%</td><td>Retention +3.2 pts at 90 days</td></tr>
 <tr><td>Error cost</td><td>Wrong-memory assertion rate target</td><td>&lt;0.5% of responses; each is a trust incident</td></tr>
@@ -128,10 +179,27 @@ Delete request -&gt; hard delete stores+index+summaries
 <p><strong>Q: Memory makes answer worse in eval.</strong> Per-category kill switches (e.g., disable episodic injection for factual QA) driven by A/B, not vibes.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Creepiness exhibit: mentioning a stored preference only when it changes the answer — aisle seat during flight booking — rates helpful; surfacing unrelated memories ('hope your daughter enjoyed her recital') unprompted rates intrusive in user testing. The relevance threshold for memory injection is tuned on that distinction, with a per-user 'memory mentions' setting from proactive to only-when-asked.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="cheap-per-message-expensive-when-wrong">Cheap per message, expensive when wrong</h3>
+<p>The memory layer costs about USD \(0.0024\) per message: USD \(0.002\) for injecting roughly \(600\) tokens of retrieved memory, plus extraction spread across traffic. Extraction is \(12\) million small-model calls daily at USD \(0.0015\), or USD \(18{,}000\) per day. If users start twice as many conversations — \(12\) rather than \(6\) per day — extraction doubles to USD \(36{,}000\) daily, yet per-message cost rises by only about USD \(0.00036\) across \(50\) million daily messages. Finance will notice; the architecture does not flip. Doubling injected memories from top-\(8\) to top-\(16\) is more consequential: context grows toward \(1{,}200\) tokens, retrieval-context cost roughly doubles, and irrelevant memories get more chances to sound creepy. That change needs evidence, not intuition.</p>
+<div class="math-display">\[C_{\mathrm{msg}}\approx0.002+\frac{18{,}000}{50{,}000{,}000}\approx0.00236\ \text{dollars}\]</div>
+<p>Volume sensitivity is manageable until write discipline fails. At \(40\) facts per user monthly, \(2\) million users create about \(960\) million facts yearly and roughly \(1.1\) TB including embeddings. If the extractor becomes chatty and stores \(100\) facts monthly, volume reaches \(2.4\) billion facts and about \(2.8\) TB yearly, while retrieval precision probably falls faster than storage cost rises. The real flip variable is error. A wrong-memory assertion rate of \(0.5\%\) sounds tiny, but across \(50\) million messages daily it is \(250{,}000\) wrong assertions a day. If audited wrong recall exceeds \(0.5\%\), or task-success lift falls below two points from the \(81\%\) versus \(74\%\) hypothetical, disable the offending memory category. If work/personal leakage appears at all in red-team tests, semantic injection stops until scoping is re-proved. Memory must earn relevance; otherwise the no-memory alternate wins.</p>
+<h3 id="pre-mortem-the-helpful-fact-from-the-wrong-life">Pre-mortem: the helpful fact from the wrong life</h3>
+<p>A user asks on a shared family tablet for a restaurant near “the office”. The assistant retrieves a work project codename, a colleague's name and a medical appointment from episodic memory, then blends them into one fluent answer. Nothing was hacked; context tags and profile unlock failed socially before they failed technically. Detection uses canary personas whose work facts must never surface in family prompts, weekly leakage probes across context tags, delete-verification queries, and user reports tagged “wrong memory” or “too personal”. Thresholds are unforgiving: any cross-user retrieval is a severity-one incident, context leakage above \(0.1\%\) in probes freezes proactive memory mentions, and failed hard-delete canaries block new memory writes.</p>
+<p>Rollback begins by switching affected users to only-when-asked memory, then disabling episodic injection while keeping explicit profile preferences visible and editable. Freeze extractor writes so a bad policy cannot keep depositing facts, purge derived summaries for the implicated entity, and re-run canary queries against stores, indexes and summaries. Restore categories one at a time — preferences first, people and health-adjacent facts last — only after longitudinal personas pass recall, contradiction, forgetting and creepiness scoring.</p>
+<h3 id="30-60-90-days">30-60-90 days</h3>
+<p><strong>Days 1–30 — Privacy Engineering Lead and Memory Platform Lead.</strong> Ship tiered stores, per-user envelope keys, view/edit/delete/export, and canary verification. Gate: delete probes return nothing across every tier, retrieval adds no more than \(120\) ms at p95, and extractor precision on sampled facts exceeds \(95\%\).</p>
+<p><strong>Days 31–60 — Machine Learning Lead and User Researcher.</strong> Run longitudinal personas and a controlled A/B test by memory category. Gate: task success improves by at least four points, repeat-information requests fall, wrong-memory assertions stay below \(0.5\%\), and creepiness ratings do not worsen.</p>
+<p><strong>Days 61–90 — Product Manager and Support Lead.</strong> Roll out context controls, shared-device profiles and proactive-mention settings; publish a plain-language memory dashboard. Gate: \(90\)-day retention lift is positive, memory-related complaints stay below an agreed per-\(10{,}000\)-user ceiling, and no category survives solely because it demos well.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2310.08560">Packer et al., “MemGPT: Towards LLMs as Operating Systems”</a></li>
+<li><a href="https://arxiv.org/abs/2304.03442">Park et al., “Generative Agents: Interactive Simulacra of Human Behavior”</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: tiered memory, write policy, supersession, scoped retrieval, verified forgetting, creepiness/leakage eval. Weak: "embed chat history in Pinecone". Closing: "Extract facts through a policy filter into profile, episodic and procedural tiers; retrieve a few dated memories per query; supersede contradictions instead of overwriting; and make view, export and hard-delete real, verified operations. Memory earns its keep with measurably higher task success — and loses trust instantly when it is wrong, stale or creepy, so precision beats recall."</p></article><nav class='pager'><a href='0012-real-time-voice-agent-for-customer-support-calls.html'>&larr; Real-Time Voice Agent for Customer Support Calls</a><a class='next' href='0014-browser-agent-for-legacy-web-workflows.html'>Browser Agent for Legacy Web Workflows &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#cheap-per-message-expensive-when-wrong'>Cheap per message, expensive when wrong</a><a class='toc-3' href='#pre-mortem-the-helpful-fact-from-the-wrong-life'>Pre-mortem: the helpful fact from the wrong life</a><a class='toc-3' href='#30-60-90-days'>30-60-90 days</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

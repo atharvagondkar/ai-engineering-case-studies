@@ -4,6 +4,9 @@
 <title>PII and Privacy Architecture for LLM Features · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="pii-and-privacy-architecture-for-llm-features">PII and Privacy Architecture for LLM Features</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>PII and Privacy Architecture for LLM Features</span></nav><div class='page-meta'>AI Engineering Cases · 1,921 words · ~10 min read</div><article><h1 id="pii-and-privacy-architecture-for-llm-features">PII and Privacy Architecture for LLM Features</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A healthcare-adjacent SaaS (clinic scheduling + patient messaging) wants LLM features: summarise message threads, draft replies, extract intake-form fields. Data includes names, phone numbers, appointment reasons that can reveal conditions. Objective: ship features with <strong>no raw PII sent to third-party model APIs</strong>, HIPAA-aligned controls, auditability per request, and quality within 2 points of the raw-data baseline. Volume 2M messages/month. Constraints: BAA available with one cloud provider but not the preferred model vendor; EU clinics require GDPR data residency; patients can request deletion.</p>
@@ -86,12 +89,44 @@
 <h2 id="structure">Structure</h2>
 <p>Data minimisation by design: classify fields, redact/tokenise before any external call, keep the mapping vault inside our boundary, rehydrate only in our systems. Defence in depth: gateway enforcement (not developer discipline), output scanning, log hygiene, per-tenant isolation, deletion propagation.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Message -&gt; PII detection (regex + NER) -&gt; tokenise
+<figure class="diagram"><svg viewBox="0 0 860 488" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Message</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">PII detection (regex + NER)</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">tokenise</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">[PATIENT_1] placeholders, mapping in per-tenant vault</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">privacy gateway (blocks unscanned payloads)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">route by data class: EU/BAA/self-hosted endpoint</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">output PII scan</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">response (re-hydrate in app)</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">Deletion</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">crypto-shred vault keys + purge caches/index</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Message -&gt; PII detection (regex + NER) -&gt; tokenise
       [PATIENT_1] placeholders, mapping in per-tenant vault
       -&gt; privacy gateway (blocks unscanned payloads)
       -&gt; route by data class: EU/BAA/self-hosted endpoint
       -&gt; output PII scan -&gt; response (re-hydrate in app)
-Deletion -&gt; crypto-shred vault keys + purge caches/index</code></pre>
+Deletion -&gt; crypto-shred vault keys + purge caches/index</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="architecture-exhibit">Architecture exhibit</h3>
 <div class='table-wrap'><table><thead><tr><th>Layer</th><th>Design</th><th>Key parameter</th></tr></thead><tbody>
@@ -153,6 +188,19 @@ Quality impact      summarisation with placeholders: -0.8pt vs raw (pilot
 <p><strong>Model outputs a real phone number not in input?</strong> Output scan blocks, incident logged; investigate training-data memorisation vs coincidence; response never reaches user.</p>
 <p><strong>Quality drops more than 2 points with placeholders?</strong> Improve placeholder typing (role/age-band context without identity), or move that task to BAA path with minimised fields.</p>
 <p><strong>Regulator audit tomorrow?</strong> Data-flow diagram, gateway enforcement logs, per-request data-class routing records, deletion drill evidence, vendor BAAs — produced from systems, not assembled by hand.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="sensitivity-residual-leakage-scales-with-recall-s-last-decimal">Sensitivity: residual leakage scales with recall's last decimal</h3>
+<p>The residual-risk arithmetic is unforgiving: leaked identifiers per month \(\approx 2\text{M} \times 3.2 \times (1-\text{recall})\). At \(99.2\%\) recall that is \(\sim 51\)k; at \(98\%\) it is \(\sim 128\)k; even at \(99.9\%\) it is \(\sim 6{,}400\) identifiers reaching a vendor. No plausible NER improvement makes redaction alone sufficient for a non-BAA vendor — recall would need to exceed \(99.99\%\) to bring leakage under \(\sim 640\)/month, and that claim would not survive an audit on real messages with nicknames and typos. So the routing table, not the detector, carries compliance, and any proposal to send clinical free text to the preferred non-BAA model flips the recommendation to "no" regardless of its quality advantage. Precision flips the other way: at \(96\%\) precision, over-redaction already costs \(0.8\) points of summarisation quality; if precision falls to \(90\%\) because the ensemble starts masking drug names and clinic locations as identifiers, quality loss plausibly exceeds the \(2\)-point budget and the fix is better placeholder typing, not looser recall. Latency has a hard edge too: gateway adds \(\sim 90\)ms p95 against a \(150\)ms budget, so a slower NER model or serial (rather than parallel) regex+NER execution breaches the budget and teams will demand a bypass — which network policy must make impossible, or the architecture is decorative. Volume sensitivity is mild: gateway NER at $$0.0004\(/message is\)$800\(/month at\)2$M messages and $$8{,}000\(at\)20$M, trivial against breach cost; the real scaling cost is re-auditing recall per language, since a language where recall is $97\%\(leaks\)3.75\times$ the headline rate and must route to BAA/self-hosted only. Deletion sensitivity is binary: if embeddings, eval sets or backups are outside the crypto-shredding inventory, the $72$-hour deletion proof is false no matter how good detection is.</p>
+<div class="math-display">\[\text{leaked/month} \approx 6.4 \times 10^6 \times (1-R), \qquad R=0.992 \Rightarrow \sim 51{,}000\]</div>
+<h3 id="pre-mortem-the-summary-that-named-the-wrong-patient">Pre-mortem: the summary that named the wrong patient</h3>
+<p>A cached summary fragment from one patient surfaces in another's thread because a cache key omitted tenant ID, and the output scanner passes it because the name is a valid placeholder-shaped string after rehydration. Detection: canary PII strings seeded per tenant, alerting if they appear in any other tenant's traffic or logs; output-scan block rate and placeholder-integrity failures (page on any mismatch reaching the app layer); gateway bypass attempts detected at network policy; and weekly sampled human audit of redaction recall per language, paging if any language drops below \(99\%\). Rollback/containment: disable the shared cache path immediately (per-tenant partitioning enforced in key schema), purge caches and indexes for affected tenants, revoke any direct vendor keys, and treat the event as a privacy incident with notification assessment — not a bug fix. Deletion and breach drills share machinery: crypto-shredding vault keys, purging embeddings, and producing the proof report are rehearsed together quarterly.</p>
+<h3 id="30-60-90-operating-plan">30-60-90 operating plan</h3>
+<p>Days 0–30 (Privacy engineer + Platform lead): gateway as the only egress path, tokenisation vault with per-tenant keys, data-class routing table; gates are zero direct vendor SDK calls possible from services, gateway added latency p95 \(&lt;150\)ms, and log scrubbing verified with canary PII. Days 31–60 (ML engineer + Compliance): extraction on self-hosted model, summarisation/drafting on BAA path, non-BAA models restricted to zero-PII tasks; gates are audited recall \(\ge 99\%\) per language, quality within \(2\) points of raw baseline, and red-team leak test passed with seeded identifiers. Days 61–90 (Security + Support Ops): deletion drill end-to-end including embeddings and backups, regulator-audit pack generated from systems; gates are deletion proof within \(72\) hours in drill, output-scan blocks demonstrated on injected PII, and per-request routing records complete for a sampled audit day.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://www.hhs.gov/hipaa/for-professionals/privacy/special-topics/de-identification/index.html">HHS guidance on HIPAA de-identification</a></li>
+<li><a href="https://github.com/microsoft/presidio">Microsoft Presidio PII detection and de-identification</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Minimisation/tokenisation/vault design with data-class routing — 25 pts</li>
@@ -164,7 +212,7 @@ Quality impact      summarisation with placeholders: -0.8pt vs raw (pilot
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Most tasks do not need identity, so we tokenise PII into placeholders, keep the mapping in a per-tenant encrypted vault, and force every model call through a privacy gateway that scans, routes by data class and region, and blocks leaks. Detection recall of 99.2% still leaves a tail, so redaction is paired with BAA-covered or self-hosted models for anything clinical — redaction reduces exposure, it does not replace duty. Logs hold redacted text, embeddings count as personal data, and deletion is crypto-shredding plus purge with a 72-hour proof. Quality cost is under a point; compliance posture is auditable per request."</p></article><nav class='pager'><a href='0037-llm-deployment-canary-shadow-and-rollback-for-prompts-models.html'>&larr; LLM Deployment: Canary, Shadow and Rollback for Prompts+Models</a><a class='next' href='0039-incident-response-when-the-ai-goes-wrong-in-production.html'>Incident Response When the AI Goes Wrong in Production &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#architecture-exhibit'>Architecture exhibit</a><a class='toc-3' href='#detection-quality-and-cost-maths'>Detection quality and cost maths</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#architecture-exhibit'>Architecture exhibit</a><a class='toc-3' href='#detection-quality-and-cost-maths'>Detection quality and cost maths</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#sensitivity-residual-leakage-scales-with-recall-s-last-decimal'>Sensitivity: residual leakage scales with recall's last decimal</a><a class='toc-3' href='#pre-mortem-the-summary-that-named-the-wrong-patient'>Pre-mortem: the summary that named the wrong patient</a><a class='toc-3' href='#30-60-90-operating-plan'>30-60-90 operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

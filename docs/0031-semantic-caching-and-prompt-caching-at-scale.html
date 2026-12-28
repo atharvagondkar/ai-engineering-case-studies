@@ -4,6 +4,9 @@
 <title>Semantic Caching and Prompt Caching at Scale · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="semantic-caching-and-prompt-caching-at-scale">Semantic Caching and Prompt Caching at Scale</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Semantic Caching and Prompt Caching at Scale</span></nav><div class='page-meta'>AI Engineering Cases · 1,224 words · ~6 min read</div><article><h1 id="semantic-caching-and-prompt-caching-at-scale">Semantic Caching and Prompt Caching at Scale</h1>
 <blockquote>All company numbers are hypothetical teaching data, labelled as assumptions where they drive a decision.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>A support-answering product handles <strong>8M queries/day</strong>. Analysis shows heavy repetition: the top 1,000 distinct intents cover 41% of volume, and every request carries a 1,800-token static system/policy prompt. Spend is $14,200/day; p50 latency 1.6s. Objective: cut cost ≥45% and p50 latency below 700ms via caching, with <strong>zero tolerance for serving a stale policy answer</strong> (refunds, pricing) and no cross-tenant leakage. Constraints: answers personalised by account tier and language (14 languages); policy content updates ~3x/week.</p>
@@ -86,14 +89,59 @@
 <h2 id="structure">Structure</h2>
 <p>Separate the two caches: <strong>prompt caching</strong> (provider-side KV reuse of the static prefix — exact, safe, no staleness risk) and <strong>semantic caching</strong> (our side, reuse of whole answers for similar queries — powerful, dangerous). Apply prompt caching everywhere first; apply semantic caching only to intents classified stable, keyed by tenant-safe dimensions, invalidated by content version.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Query -&gt; strip account entities -&gt; semantic cache lookup
+<figure class="diagram"><svg viewBox="0 0 860 582" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="38" text-anchor="middle">Query</text>
+<line class="dg-arrow" x1="258" y1="34" x2="306" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="38" text-anchor="middle">strip account entities</text>
+<line class="dg-arrow" x1="554" y1="34" x2="602" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="14" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="38" text-anchor="middle">semantic cache lookup</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">partition: intent x tier x language x policy version</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="206" text-anchor="middle">cosine &gt;= 0.96 + intent agree? --yes</text>
+<line class="dg-arrow" x1="406" y1="202" x2="454" y2="202" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="182" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="206" text-anchor="middle">cached answer</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">no</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="240" height="50" rx="10"/>
+<text class="dg-text" x="134" y="371" text-anchor="middle">Static prefix (prompt cache) +</text>
+<text class="dg-text" x="134" y="388" text-anchor="middle">query</text>
+<line class="dg-arrow" x1="258" y1="375" x2="306" y2="375" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="355" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="380" text-anchor="middle">model</text>
+<line class="dg-arrow" x1="554" y1="375" x2="602" y2="375" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="355" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="380" text-anchor="middle">answer</text>
+<line class="dg-arrow" x1="430" y1="404" x2="430" y2="438" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="444" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="468" text-anchor="middle">cache only allow-listed stable intents, TTL 24h</text>
+<line class="dg-arrow" x1="430" y1="488" x2="430" y2="522" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="528" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="552" text-anchor="middle">Policy publish</text>
+<line class="dg-arrow" x1="258" y1="548" x2="306" y2="548" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="528" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="552" text-anchor="middle">version key changes</text>
+<line class="dg-arrow" x1="554" y1="548" x2="602" y2="548" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="528" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="552" text-anchor="middle">stale entries orphaned</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Query -&gt; strip account entities -&gt; semantic cache lookup
       partition: intent x tier x language x policy version
       cosine &gt;= 0.96 + intent agree? --yes--&gt; cached answer
       | no
       v
 Static prefix (prompt cache) + query -&gt; model -&gt; answer
       -&gt; cache only allow-listed stable intents, TTL 24h
-Policy publish -&gt; version key changes -&gt; stale entries orphaned</code></pre>
+Policy publish -&gt; version key changes -&gt; stale entries orphaned</code></pre></details></figure>
 <h2 id="quantified-model-solution">Quantified model solution</h2>
 <h3 id="layer-1-prompt-prefix-caching">Layer 1: prompt (prefix) caching</h3>
 <pre><code>Static prefix        1,800 of 2,300 avg input tokens
@@ -151,6 +199,19 @@ Blended p50         cache hits 90ms pull median to ~640ms</code></pre>
 <p><strong>Multilingual quality of embeddings?</strong> Evaluate τ per language; low-resource languages often need lower τ or language-specific models — never assume one threshold fits 14 languages.</p>
 <p><strong>Personalised-but-stable answers?</strong> Cache the template with slots, fill account data at serve time from source systems; never cache the filled version.</p>
 <p><strong>When is semantic caching wrong entirely?</strong> High-stakes, low-repeat, fast-changing domains (medical, legal advice); prompt caching still applies there.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="where-the-6-980-day-answer-breaks">Where the $6,980/day answer breaks</h3>
+<p>The blended factor \(0.187 \times 0.11 + 0.813 \times 0.58 \approx 0.49\) hides two very different fragilities. Prompt caching is robust: if the prefix hit rate falls from \(85\%\) to \(50\%\) because tier/language variants fragment the 1,800-token prefix, the input factor becomes \((500+1800(0.50+0.50 \times 0.10))/2300 = 0.65\), not \(0.40\), yet the day still lands near \(8,300\) once output tokens are included — the \(45\%\) saving target survives. It flips only if the cached-token price rises above roughly \(55\%\) of normal input price, at which point renegotiating provider terms or shortening the static prompt matters more than any semantic-cache tuning. The semantic layer is the brittle one. Writing overall hit share as \(h\), spend factor is \(0.58-0.47h\), so meeting a \(45\%\) cut needs \(h \ge 6.4\%\) of all queries. At \(\tau=0.98\) the stable-intent hit rate drops to \(19\%\), giving \(h=0.55 \times 0.19=10.5\%\) and about \(7,540\)/day: still passing, which means safety can be bought cheaply. Conversely, if allow-listing shrinks stable intents from \(55\%\) to \(30\%\) of volume after a policy scare, \(h\) falls to \(10.2\%\) at \(\tau=0.96\) — again passing. The recommendation genuinely flips on quality, not cost: at \(\tau=0.94\) the audited wrong-answer rate is \(0.7\%\), above the \(0.5\%\) guardrail, so those extra \(7\) points of hit rate (worth roughly \(460\)/day) must be refused. Latency is similarly threshold-like: cache hits at \(90\)ms are only \(18.7\%\) of traffic, so the median is set by the non-hit distribution; if prompt-cache TTFT savings shrink from \(280\)ms to under \(120\)ms, p50 misses \(700\)ms even though mean latency looks fine.</p>
+<div class="math-display">\[C_{\text{day}} \approx 14200 \times \left(0.58 - 0.47 \times s \times r(\tau)\right), \quad s=0.55,\ r(0.96)=0.34\]</div>
+<h3 id="pre-mortem-the-refund-answer-that-outlived-the-policy">Pre-mortem: the refund answer that outlived the policy</h3>
+<p>It is a Tuesday; refunds policy changed Monday, CMS published, but one language partition kept serving the old answer because that locale's policy version string was not bumped by the localisation workflow. Detection cannot rely on complaints. Watch: cache-hit answers whose embedded policy version differs from current CMS version (alert if \(&gt;0\) for volatile-adjacent intents, \(&gt;0.1\%\) overall for 10 minutes); wrong-answer audit on \(1,000\) sampled hits/day with a hard page at \(&gt;0.5\%\); hit-rate jumps \(&gt;8\) points hour-over-hour in one language, which signals a keying bug rather than demand; and ANN p99 above \(20\)ms, where lookup starts eating the latency win. Rollback is per-partition, not global: flip the kill-switch for the affected (intent, language) cell, purge that partition, force regeneration under the new version key, then re-enable at \(\tau=0.98\) for 48 hours before returning to \(0.96\). Because entries are version-keyed, purge is an orphaning operation, so rollback should complete in minutes and be rehearsed with a synthetic policy publish monthly.</p>
+<h3 id="30-60-90-operating-plan">30-60-90 operating plan</h3>
+<p>Days 0–30 (Platform lead, with Support Ops): ship prompt caching only; canonicalise one prefix per tier×language; gate is prefix hit rate \(\ge 80\%\) and p50 trending below \(900\)ms with zero answer-quality change on the golden set. Days 31–60 (ML engineer + Policy owner): semantic cache in shadow on allow-listed intents, logging would-hit decisions without serving; gate is audited wrong-answer rate \(\le 0.3\%\) at \(\tau=0.96\) in each of the top five languages separately, not pooled. Days 61–90 (On-call SRE + Support QA): serve at \(10\%\), then \(50\%\), then full; gates are spend $\le $7,500\(/day, p50\)&lt;700\(ms, audit error\)\le 0.5\%$, and a passed invalidation drill where a test policy publish orphans stale entries within 5 minutes in all 14 languages. Any gate failure holds the ramp; it does not get averaged away across languages.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Anthropic prompt caching documentation</a></li>
+<li><a href="https://arxiv.org/abs/2305.19403">GPTCache: semantic cache for LLM applications</a></li>
+</ul>
 <h2 id="rubric">Rubric</h2>
 <ul>
 <li>Prompt vs semantic cache separated, risk profiles distinct — 20 pts</li>
@@ -162,7 +223,7 @@ Blended p50         cache hits 90ms pull median to ~640ms</code></pre>
 <h2 id="60-90-second-closing">60–90 second closing</h2>
 <p>"Two caches, two risk profiles. Prompt caching reuses the 1,800-token static prefix at 85% hit rate and cuts input cost 60% with zero quality risk — ship that first. Semantic caching serves whole answers for paraphrased repeats, but only for allow-listed stable intents, at a similarity threshold of 0.96 chosen from audited wrong-answer rate, keyed by tier, language and policy version so a publish invalidates instantly and tenants never share entries. Combined: $14,200 to about $7,000 a day, p50 from 1.6 seconds to roughly 640 milliseconds, with a weekly audit that tightens the threshold if errors creep past half a percent."</p></article><nav class='pager'><a href='0030-self-hosting-llms-quantisation-batching-gpu-economics.html'>&larr; Self-Hosting LLMs: Quantisation, Batching, GPU Economics</a><a class='next' href='0032-on-device-ai-for-a-mobile-app-offline-first.html'>On-Device AI for a Mobile App (Offline-First) &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#layer-1-prompt-prefix-caching'>Layer 1: prompt (prefix) caching</a><a class='toc-3' href='#layer-2-semantic-answer-cache'>Layer 2: semantic answer cache</a><a class='toc-3' href='#combined-economics'>Combined economics</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-answers-i-would-proceed-on'>Clarifying questions (answers I would proceed on)</a><a class='toc-2' href='#structure'>Structure</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#quantified-model-solution'>Quantified model solution</a><a class='toc-3' href='#layer-1-prompt-prefix-caching'>Layer 1: prompt (prefix) caching</a><a class='toc-3' href='#layer-2-semantic-answer-cache'>Layer 2: semantic answer cache</a><a class='toc-3' href='#combined-economics'>Combined economics</a><a class='toc-2' href='#two-alternates-when-each-wins'>Two alternates, when each wins</a><a class='toc-2' href='#scaling'>Scaling</a><a class='toc-2' href='#deployment-aws-google-cloud-azure'>Deployment — AWS / Google Cloud / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups-with-answers'>Follow-ups, with answers</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#where-the-6-980-day-answer-breaks'>Where the $6,980/day answer breaks</a><a class='toc-3' href='#pre-mortem-the-refund-answer-that-outlived-the-policy'>Pre-mortem: the refund answer that outlived the policy</a><a class='toc-3' href='#30-60-90-operating-plan'>30-60-90 operating plan</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric'>Rubric</a><a class='toc-2' href='#60-90-second-closing'>60–90 second closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

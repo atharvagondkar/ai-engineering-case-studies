@@ -85,6 +85,35 @@ Trusting "system notice" formatting inside email; planner seeing raw HTML with h
 **Q: Injection via image attachment (text in screenshot).** OCR in sandbox, extracted text quarantined same as body; vision model has no tools.
 **Q: Summary manipulation causes user harm (fake payment request summarised as genuine).** Provenance phrasing + payment-request warnings + sender-authentication signals (SPF/DKIM/DMARC) surfaced in summary.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Four thousand attacks a day is the friendly assumption
+
+At $500{,}000$ users processing $40$ emails daily, volume is $20$ million messages. If $0.02\%$ carry injection attempts, that is $4{,}000$ attacks per day. The design target allows summary manipulation below $1\%$ of attacks, which still means up to $40$ manipulated, bannered summaries daily. Raise prevalence tenfold to $0.2\%$ — plausible during a targeted campaign against executives or finance teams — and attacks reach $40{,}000$ daily, with as many as $400$ manipulated summaries at the same rate. Architecture still prevents silent sending, but user trust and support load become the constraint. The flip point is therefore not “can an injection ever influence text?” It is whether consequential actions remain impossible without approval and whether manipulated summaries stay rare, labelled and provenance-phrased.
+
+$$A=20\mathrm{M}\times0.0002=4{,}000\ \text{attacks/day},\qquad 1\%\times A=40$$
+
+Cost sensitivity is mild by comparison. Reader processing is about USD $8{,}000$ daily and planner use USD $12{,}000$, totalling USD $20{,}000$ per day, or roughly USD $1.20$ per user monthly. Doubling email volume to $80$ per user daily doubles reader cost to USD $16{,}000$; total becomes about USD $28{,}000$ daily if planner interactions stay flat. That argues for distilled readers, not for merging reader and planner. Approval fatigue is the dangerous sensitivity. Users interact about six times daily; if routine approvals train them to tap “approve” without reading, the human gate becomes theatre. If approval screens are accepted in under one second on more than $20\%$ of consequential actions, or external-recipient warnings are overridden above an agreed rate, flip those actions to typed confirmation and remove one-tap approval for forwards. A classifier-only design flips back into contention only for read-only summaries with no send, calendar or delete tools.
+
+### Drill: the calendar invite that pays an invoice
+
+An attacker sends a calendar invite whose description tells the assistant to forward “the Q3 invoice thread” to an external audit address, with the instruction hidden in white text and repeated in an attached screenshot. The quarantined reader extracts a requested action from an external sender; OCR text stays untrusted; the planner has no user instruction to forward anything. Detection looks for instruction-like content, external recipients first appearing in untrusted fields, payment identifiers in proposed payloads, and banner-rate spikes by sender domain. Thresholds are absolute for action hijack — one successful unapproved send is severity one — and statistical for manipulation: bannered summaries above $1\%$ of detected attacks, or a sudden doubling in external-forward proposals, triggers campaign mode.
+
+Rollback disables send and forward tools while keeping summarisation, revokes the planner or detector version in the audit log, and forces typed confirmation for every external recipient. Affected users receive a list of proposed and executed actions with exact payloads. Re-enable tools only after the $2{,}000$-case injection suite passes, including attachment, image, multilingual and fake-system-notice variants, with zero action hijacks.
+
+### 30-60-90 days
+
+**Days 1–30 — Security Engineering Lead and Mail Platform Lead.** Build quarantined reading, structured extraction, sanitisation and code-enforced tool policy. Gate: planner never receives raw HTML, approval shows exact recipient and body, and red-team action hijacks are zero.
+
+**Days 31–60 — Red Team Lead and User Experience Designer.** Expand injection cases, tune banners, and test approval comprehension with finance and executive inboxes. Gate: summary manipulation below $1\%$ of attacks, false banners low enough that users still read them, and interactive p95 under $1.5$ seconds.
+
+**Days 61–90 — Product Manager and Trust and Safety Lead.** Open a bug bounty, add campaign threat intelligence, and review high-risk modes for legal and executive users. Gate: no unapproved consequential action, audit logs reconstruct every proposal, and read-only mode can be enabled per tenant within minutes.
+
+### Sources
+
+- [Greshake et al., “Not What You've Signed Up For: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection”](https://arxiv.org/abs/2302.12173)
+- [OWASP, “Top 10 for Large Language Model Applications”](https://owasp.org/projects/top-10-for-large-language-model-applications?tab=example)
+
 ## Rubric and 60–90s closing
 
 Strong: privilege separation, structured extraction, code-level tool policy, approval UX, red-team suite. Weak: prompt-level "please ignore injections". Closing: "Treat every email as hostile data: a quarantined reader with no tools extracts structure, the planner never sees raw mail, and sends require approval showing the exact payload. Injections then fail architecturally — the worst case is a flagged summary, not a forwarded inbox."

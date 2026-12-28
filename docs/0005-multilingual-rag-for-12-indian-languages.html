@@ -4,6 +4,9 @@
 <title>Multilingual RAG for 12 Indian Languages · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="multilingual-rag-for-12-indian-languages">Multilingual RAG for 12 Indian Languages</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Multilingual RAG for 12 Indian Languages</span></nav><div class='page-meta'>AI Engineering Cases · 1,415 words · ~7 min read</div><article><h1 id="multilingual-rag-for-12-indian-languages">Multilingual RAG for 12 Indian Languages</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Citizen-services assistant answering in Hindi, Bengali, Telugu, Marathi, Tamil, Urdu, Gujarati, Kannada, Malayalam, Odia, Punjabi and Assamese (plus English), over scheme guidelines, FAQs and forms that exist mostly in English/Hindi. Users mix scripts (Roman Hindi/Hinglish is common), ask by voice, and need exact eligibility numbers. Hypothetical: 5M queries/month, p95 &lt;3s text, answer in the user's language and script, citations to source documents.</p>
@@ -90,7 +93,51 @@
 <p><strong>Voice:</strong> Streaming ASR per language (IndicWhisper-class models), confidence-scored; low-confidence transcripts trigger a clarifying repeat-back for numbers ("₹2 lakh income — correct?").</p>
 <p><strong>Eval:</strong> Native-speaker labelled sets, minimum 300 queries/language, measuring retrieval recall@8, answer correctness, and script appropriateness separately per language — aggregate metrics hide Assamese failures behind Hindi volume.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>User (12 Indic langs + Roman script) -&gt; LID/script detect
+<figure class="diagram"><svg viewBox="0 0 860 656" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="38" text-anchor="middle">User (12 Indic langs + Roman script)</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="38" text-anchor="middle">LID/script detect</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="122" text-anchor="middle">transliteration normalise</text>
+<line class="dg-arrow" x1="406" y1="118" x2="454" y2="118" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="98" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="122" text-anchor="middle">multilingual embedding</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">[Shared hybrid index]</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">BM25 per-lang + vectors</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="374" text-anchor="middle">rerank</text>
+<line class="dg-arrow" x1="406" y1="370" x2="454" y2="370" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="350" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="374" text-anchor="middle">generate in</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="458" text-anchor="middle">user language/script</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="542" text-anchor="middle">low confidence</text>
+<line class="dg-arrow" x1="406" y1="538" x2="454" y2="538" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="518" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="542" text-anchor="middle">Hindi/English + notice</text>
+<line class="dg-arrow" x1="430" y1="562" x2="430" y2="596" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="602" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="626" text-anchor="middle">Voice: streaming ASR</text>
+<line class="dg-arrow" x1="258" y1="622" x2="306" y2="622" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="602" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="626" text-anchor="middle">same path</text>
+<line class="dg-arrow" x1="554" y1="622" x2="602" y2="622" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="602" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="626" text-anchor="middle">TTS sentence stream</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>User (12 Indic langs + Roman script) -&gt; LID/script detect
       -&gt; transliteration normalise -&gt; multilingual embedding
                                           |
                               [Shared hybrid index]
@@ -100,7 +147,7 @@
                               user language/script
                                           |
                     low confidence -&gt; Hindi/English + notice
-Voice: streaming ASR -&gt; same path -&gt; TTS sentence stream</code></pre>
+Voice: streaming ASR -&gt; same path -&gt; TTS sentence stream</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Corpus</td><td>800k docs × 8 chunks</td><td>6.4M chunks; embedding ~$51 one-off</td></tr>
@@ -133,10 +180,24 @@ Voice: streaming ASR -&gt; same path -&gt; TTS sentence stream</code></pre>
 <p><strong>Q: User asks in Urdu script but sources use Hindi terms.</strong> Glossary mapping for scheme vocabulary across scripts; keep official names untranslated.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Script exhibit: a user typing 'mera ration card kab banega' in Roman Hindi receives a Roman-Hindi answer citing the state portal guideline, while the same question in Devanagari receives Devanagari. Retrieval uses both original and transliterated forms, so script choice does not change which guideline is found; eval slices report recall separately for Roman and native script per language.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="per-language-maths-hides-inside-the-average">Per-language maths hides inside the average</h3>
+<p>Blended cost is \(5\)M queries at about $$0.022$, or $$110{,}000$ monthly. Token inflation makes that average fragile. A $300$-word Hindi answer may need $900\(–\)1{,}200$ output tokens versus $400$ in English, so if voice and Indic-script share rise, output cost can double for those slices while English dashboards look calm. Suppose $40\%$ voice share grows to $60\%$ and ASR adds $$0.004$ to those queries; blended cost rises by $0.20\times $0.004=$0.0008$ per query, only $$4{,}000$ monthly. The bigger swing is model routing: small-model handling of top FAQs cutting cost by $35\%$ saves about $$38{,}500$ a month, but if those FAQs include eligibility thresholds and small-model number errors rise above $0.5\%$ of answers, the saving is not worth a citizen being told the wrong income limit. Route by risk, not just frequency: scheme names and deadlines can go small; income, age and benefit amounts stay on the stronger model with structured-field copying.</p>
+<div class="math-display">\[\text{Recall floor: }\min_{\ell\in 12} \text{recall@8}_{\ell}\ge 0.80\]</div>
+<p>Recall sensitivity decides augmentation. Assamese at \(74\%\) recall@8 misses roughly one relevant guideline in four; translating titles and summaries for the four weakest languages costs about $$8{,}000$ once and lifts Assamese to a hypothetical $83\%$. If Assamese is only $2\%\(of\)5$M queries, that is $100{,}000$ queries monthly, and nine points of recall means about $9{,}000$ more queries find the right passage — under a dollar per rescued query in month one, then nearly free. The decision flips if augmentation lifts recall by under three points, staying below the $80\%$ floor; then spend instead on native FAQ packs and BM25 analyser work, and keep the Hindi/English fallback notice. It also flips for Hindi itself: at $90\%$ recall, translated summaries add little and risk stale copies outranking the English original.</p>
+<h3 id="failure-drill-lakh-becomes-million">Failure drill: lakh becomes million</h3>
+<p>A voice user says income is “do lakh,” ASR hears a similar-sounding phrase, retrieval finds the right scheme, but generation converts ₹\(2\) lakh into ₹\(2\) million in the eligibility sentence. The answer is fluent, cited, and wrong where it matters. Detection must separate number fidelity from general correctness: extract every number in the answer and compare it with structured fields and cited spans; alert if numeric mismatch exceeds \(0.2\%\) of sampled answers in any language, or if ASR low-confidence rate for number-bearing utterances exceeds \(10\%\). Repeat-back confirmation triggers whenever a spoken amount sits near an eligibility threshold, within \(10\%\) of the cutoff. Rollback: disable voice answers for that scheme, force text confirmation of amounts, purge cached answers containing the faulty conversion, and add the exact phrase to per-language regression sets. The language lead for the affected language, not a central team, signs off re-enablement after \(300\) native-speaker test queries pass with zero threshold-number errors.</p>
+<h3 id="ninety-days-by-language-not-by-launch-date">Ninety days by language, not by launch date</h3>
+<p>Days 1–30, the multilingual ML lead builds native eval sets of at least \(300\) queries per language and the data engineer versions scheme sources with effective dates; gate: recall@8, script appropriateness and number accuracy reported separately for all twelve languages plus Roman Hindi. Days 31–60, language owners for Assamese and Odia ship translated-summary augmentation and glossary fixes, while the voice engineer tunes repeat-back for amounts; gate: every launched language reaches \(80\%\) recall@8 or explicitly launches with fallback behaviour and a visible notice. Days 61–90, the product manager enables small-model routing for low-risk FAQs and caches top scheme answers per language; gate: blended cost at or under $$0.022$ per query, p95 text latency under $3$s, and no language's correctness drops more than one point after routing.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2402.03216">BGE M3-Embedding: Multi-Lingual, Multi-Functionality, Multi-Granularity Text Embeddings</a></li>
+<li><a href="https://arxiv.org/abs/1911.02116">Unsupervised Cross-lingual Representation Learning at Scale</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: cross-lingual retrieval rationale, per-language metrics, script mirroring, number fidelity, voice error handling. Weak: "translate to English and back" with aggregate accuracy. Closing: "One multilingual index so a Tamil question retrieves the English guideline directly, answers generated in the user's language and script, numbers copied from structured fields, and a recall floor enforced per language — augmenting only where measurement shows weakness. That serves all twelve languages at about two cents a query without maintaining twelve translated corpora."</p></article><nav class='pager'><a href='0004-real-time-news-rag-with-60-second-freshness.html'>&larr; Real-Time News RAG With 60-Second Freshness</a><a class='next' href='0006-codebase-q-a-and-change-assistant-for-a-monorepo.html'>Codebase Q&amp;A and Change Assistant for a Monorepo &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#per-language-maths-hides-inside-the-average'>Per-language maths hides inside the average</a><a class='toc-3' href='#failure-drill-lakh-becomes-million'>Failure drill: lakh becomes million</a><a class='toc-3' href='#ninety-days-by-language-not-by-launch-date'>Ninety days by language, not by launch date</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

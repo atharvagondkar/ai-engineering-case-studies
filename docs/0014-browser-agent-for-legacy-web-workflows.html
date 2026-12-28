@@ -4,6 +4,9 @@
 <title>Browser Agent for Legacy Web Workflows · AI Engineering Case Studies</title>
 <meta name="description" content="AI engineering case studies with detailed solutions, alternate architectures, scaling, traps and AWS/GCP/Azure deployment. Numbers are hypothetical teaching data.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||'dark'}catch(e){}</script>
 </head><body data-prefix="">
 <header class="topbar">
@@ -72,7 +75,7 @@
 </ul></details></nav>
 <div class="side-foot"><button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button></div>
 </aside>
-<main><article><h1 id="browser-agent-for-legacy-web-workflows">Browser Agent for Legacy Web Workflows</h1>
+<main><div id="progress"></div><nav class="crumbs"><a href="index.html">Home</a> &rsaquo; AI Engineering Cases &rsaquo; <span>Browser Agent for Legacy Web Workflows</span></nav><div class='page-meta'>AI Engineering Cases · 1,637 words · ~8 min read</div><article><h1 id="browser-agent-for-legacy-web-workflows">Browser Agent for Legacy Web Workflows</h1>
 <blockquote>All company numbers below are hypothetical teaching data.</blockquote>
 <h2 id="prompt-objective-constraints">Prompt, objective, constraints</h2>
 <p>Operations team performs 30k tasks/month in legacy web portals with no APIs: insurer portals, government sites, supplier EDI web UIs — data entry, status checks, document downloads. Each takes a human 11 minutes. Build a browser agent that completes them reliably. Constraints: sites change without notice, sessions expire, CAPTCHAs/MFA exist, some actions are irreversible (submit claim), credentials are sensitive, terms of service and audit requirements apply.</p>
@@ -89,7 +92,48 @@
 <p><strong>Safety:</strong> Action risk tiers: read/navigate free; form-fill free; submit/pay/delete requires approval (initially human, later policy-based for proven workflows); allowlisted domains only; downloads scanned; credentials injected by vault into browser, never visible to the model; full session recording (DOM diffs + screenshots) for audit and playbook repair.</p>
 <p><strong>Self-healing:</strong> Failed selectors trigger candidate re-grounding; successful recoveries proposed as playbook updates reviewed by ops engineer; site-change detection via nightly smoke runs of read-only paths.</p>
 <h2 id="diagram">Diagram</h2>
-<pre><code>Task -&gt; playbook step -&gt; verify page state --ok--&gt; next step
+<figure class="diagram"><svg viewBox="0 0 860 572" role="img" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead"/></marker></defs>
+<rect class="dg-node" x="14" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="97" y="38" text-anchor="middle">Task</text>
+<line class="dg-arrow" x1="184" y1="34" x2="232" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="236" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="319" y="38" text-anchor="middle">playbook step</text>
+<line class="dg-arrow" x1="406" y1="34" x2="454" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="541" y="38" text-anchor="middle">verify page state --ok</text>
+<line class="dg-arrow" x1="628" y1="34" x2="676" y2="34" marker-end="url(#ah)"/>
+<rect class="dg-node" x="680" y="14" width="166" height="40" rx="10"/>
+<text class="dg-text" x="763" y="38" text-anchor="middle">next step</text>
+<line class="dg-arrow" x1="430" y1="58" x2="430" y2="92" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="98" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="122" text-anchor="middle">mismatch</text>
+<line class="dg-arrow" x1="430" y1="142" x2="430" y2="176" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="182" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="206" text-anchor="middle">vision+DOM recovery (step budget)</text>
+<line class="dg-arrow" x1="430" y1="226" x2="430" y2="260" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="266" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="290" text-anchor="middle">fail / irreversible action</text>
+<line class="dg-arrow" x1="430" y1="310" x2="430" y2="344" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="350" width="832" height="40" rx="10"/>
+<text class="dg-text" x="430" y="374" text-anchor="middle">human rescue / approval gate</text>
+<line class="dg-arrow" x1="430" y1="394" x2="430" y2="428" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="208" y="458" text-anchor="middle">Credentials: vault</text>
+<line class="dg-arrow" x1="406" y1="454" x2="454" y2="454" marker-end="url(#ah)"/>
+<rect class="dg-node" x="458" y="434" width="388" height="40" rx="10"/>
+<text class="dg-text" x="652" y="458" text-anchor="middle">browser only, never to model</text>
+<line class="dg-arrow" x1="430" y1="478" x2="430" y2="512" marker-end="url(#ah)"/>
+<rect class="dg-node" x="14" y="518" width="240" height="40" rx="10"/>
+<text class="dg-text" x="134" y="542" text-anchor="middle">Session recording</text>
+<line class="dg-arrow" x1="258" y1="538" x2="306" y2="538" marker-end="url(#ah)"/>
+<rect class="dg-node" x="310" y="518" width="240" height="40" rx="10"/>
+<text class="dg-text" x="430" y="542" text-anchor="middle">playbook patch proposal</text>
+<line class="dg-arrow" x1="554" y1="538" x2="602" y2="538" marker-end="url(#ah)"/>
+<rect class="dg-node" x="606" y="518" width="240" height="40" rx="10"/>
+<text class="dg-text" x="726" y="542" text-anchor="middle">ops review</text>
+</svg>
+<details class="diagram-src"><summary>Text version</summary><pre><code>Task -&gt; playbook step -&gt; verify page state --ok--&gt; next step
               | mismatch
               v
       vision+DOM recovery (step budget)
@@ -97,14 +141,14 @@
               v
       human rescue / approval gate
 Credentials: vault -&gt; browser only, never to model
-Session recording -&gt; playbook patch proposal -&gt; ops review</code></pre>
+Session recording -&gt; playbook patch proposal -&gt; ops review</code></pre></details></figure>
 <h2 id="exhibits-and-calculations">Exhibits and calculations</h2>
 <div class='table-wrap'><table><thead><tr><th>Quantity</th><th>Calculation</th><th>Result</th></tr></thead><tbody>
 <tr><td>Human baseline</td><td>30k tasks × 11 min × $28/hr loaded</td><td>~$154k/mo</td></tr>
-<tr><td>Agent cost/task</td><td>~35 steps; DOM context 6k tok/step small model + vision on 20% steps</td><td>~$0.55 model + $0.25 browser compute ≈ $0.80</td></tr>
+<tr><td>Agent cost/task</td><td>~35 steps; DOM context 6k tok/step small model + vision on 20% steps</td><td>~\(0.55 model +\)0.25 browser compute ≈ $0.80</td></tr>
 <tr><td>Completion (hypothetical)</td><td>Playbook path 94% × recovery of half the rest</td><td>~97% top workflows; 88% long tail</td></tr>
 <tr><td>Human rescue cost</td><td>5% × 30k × 11 min × $28/hr</td><td>~$7.7k/mo</td></tr>
-<tr><td>Net saving</td><td>$154k − ($24k agent + $7.7k rescue + $12k platform)</td><td>~$110k/mo</td></tr>
+<tr><td>Net saving</td><td>\(154k − (\)24k agent + \(7.7k rescue +\)12k platform)</td><td>~$110k/mo</td></tr>
 <tr><td>Reliability maths</td><td>Free-form agent 98% per-step success, 35 steps</td><td>0.98^35 = 49% task success — hence playbooks + verification</td></tr>
 <tr><td>Latency</td><td>Playbook step 0.8s; agent recovery step 4–6s</td><td>Median task 45s vs 11 min human</td></tr>
 </tbody></table></div>
@@ -130,10 +174,27 @@ Session recording -&gt; playbook patch proposal -&gt; ops review</code></pre>
 <p><strong>Q: Counterparty bans automation in ToS.</strong> Workflow removed from agent scope, API/partner route pursued; legal review is part of onboarding each site.</p>
 <h2 id="additional-exhibit">Additional exhibit</h2>
 <p>Playbook exhibit: an insurer status-check workflow runs 22 verified steps in 38 seconds; when the portal adds a cookie banner, recovery dismisses it, completes the task, and proposes a playbook patch inserting a banner-dismiss step. An ops engineer approves the patch in two minutes, and the next thousand runs take the fast path again.</p>
+<h2 id="deep-dive-sensitivity-failure-drills-and-operating-plan">Deep dive — sensitivity, failure drills and operating plan</h2>
+<h3 id="the-coin-flip-maths-and-where-money-stops-mattering">The coin-flip maths, and where money stops mattering</h3>
+<p>A human task costs \(11/60\times28\approx\) USD \(5.13\). The agent costs about USD \(0.80\), so even mediocre completion saves money. At the planned \(97\%\) top-workflow completion, rescue is small. If completion falls to the long-tail figure of \(88\%\) across all \(30{,}000\) monthly tasks, rescue cost becomes \(30{,}000\times12\%\times5.13\approx\) USD \(18{,}500\), versus USD \(7{,}700\) in the exhibit. Net saving falls from about USD \(110{,}000\) to roughly USD \(99{,}000\) monthly. Annoying, not fatal. The recommendation flips on correctness and step reliability, not on a few points of rescue.</p>
+<p>For a \(35\)-step workflow to reach the \(92\%\) completion bar without recovery, per-step success must satisfy \(p^{35}=0.92\), so \(p\approx99.76\%\). At \(99.5\%\) per step, completion is only \(0.995^{35}\approx83.9\%\); at \(99.8\%\), it is about \(93.2\%\). That is why verified playbooks matter: they convert model judgement into checked state transitions. Vision sensitivity also matters. If vision is needed on \(60\%\) rather than \(20\%\) of steps and model cost triples from USD \(0.55\) toward USD \(1.65\), task cost approaches USD \(1.90\) before rescue. Still cheaper than USD \(5.13\), but latency and error risk rise; at that point, repairing selectors or negotiating an API beats celebrating agent generality. Human approval has a price too: if \(30\%\) of tasks need a two-minute approval, that is \(9{,}000\times2/60\times28=\) USD \(8{,}400\) monthly. Acceptable for irreversible submits, wasteful for status checks.</p>
+<div class="math-display">\[p_{\mathrm{required}}=0.92^{1/35}\approx0.9976,\qquad 0.98^{35}\approx0.49\]</div>
+<h3 id="drill-a-dropdown-quietly-changes-its-mind">Drill: a dropdown quietly changes its mind</h3>
+<p>An insurer portal redesign moves “claim type” options and changes the default from “windscreen” to “theft”. Playbook steps still find the field, values appear set, and the agent prepares submissions with the wrong category. Worse, a timeout after submit tempts a retry, risking duplicate claims. Detection relies on pre-submit identifier and field-value verification against the task payload, nightly read-only smoke runs, and production monitors: selector-mismatch rate above \(2\%\) for a workflow, recovery-agent use doubling week over week, approval rejection above \(5\%\), or any duplicate-submit suspicion. Wrong-action rate on submits has a zero target; one confirmed wrong submission pauses that workflow automatically.</p>
+<p>Rollback is deliberately boring. Pause the affected playbook version, route its queue to humans with screenshots and prepared data, and mark in-flight tasks “verify before retry” rather than resubmitting. Re-ground selectors from recorded DOM diffs, add a verification step that reads back every consequential field, and replay golden tasks against recorded pages. Re-enable at \(5\%\) of volume with human approval on every submit, then widen only after \(500\) consecutive clean completions.</p>
+<h3 id="30-60-90-days">30-60-90 days</h3>
+<p><strong>Days 1–30 — Automation Lead and Operations Manager.</strong> Record playbooks for the top ten workflows, vault credentials outside the model, and build session recording. Gate: golden-task completion at least \(92\%\) on top workflows, zero wrong submits, and every irreversible action approval-gated.</p>
+<p><strong>Days 31–60 — Browser Platform Engineer and Quality Assurance Lead.</strong> Add self-healing proposals, nightly smoke tests and failure taxonomy by site change, data exception, agent error and auth. Gate: median task under \(60\) seconds, rescue below \(8\%\), and playbook patches reviewed within one business day.</p>
+<p><strong>Days 61–90 — Product Manager, Legal Counsel and Finance Partner.</strong> Expand to the long tail only where volume justifies maintenance, and use task data to prioritise API negotiations. Gate: net saving above USD \(80{,}000\) monthly after platform and rescue costs, with no workflow operating against site terms.</p>
+<h3 id="sources">Sources</h3>
+<ul>
+<li><a href="https://arxiv.org/abs/2307.13854">Zhou et al., “WebArena: A Realistic Web Environment for Building Autonomous Agents”</a></li>
+<li><a href="https://playwright.dev/docs/intro">Playwright documentation, “Introduction”</a></li>
+</ul>
 <h2 id="rubric-and-60-90s-closing">Rubric and 60–90s closing</h2>
 <p>Strong: reliability compounding maths, playbook+recovery hybrid, approval tiers, credential isolation, failure taxonomy. Weak: screenshot-clicking agent demo. Closing: "Thirty-five steps at 98% each is a coin flip, so we run verified playbooks first and use the model to recover when pages change — with humans approving irreversible submits and credentials never entering the prompt. That turns eleven-minute manual tasks into 45-second, auditable ones at under a dollar each."</p></article><nav class='pager'><a href='0013-personal-assistant-with-long-term-memory.html'>&larr; Personal Assistant With Long-Term Memory</a><a class='next' href='0015-llm-as-judge-eval-platform-you-can-trust.html'>LLM-as-Judge Eval Platform You Can Trust &rarr;</a></nav>
 <footer>Study notes. Hypothetical numbers are labelled; reported vs practice-style questions are tagged. Not affiliated with any employer.</footer></main>
-<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
+<aside id="toc"><div class="toc-title">On this page</div><a class='toc-2' href='#prompt-objective-constraints'>Prompt, objective, constraints</a><a class='toc-2' href='#clarifying-questions-with-assumed-answers'>Clarifying questions (with assumed answers)</a><a class='toc-2' href='#architecture'>Architecture</a><a class='toc-2' href='#diagram'>Diagram</a><a class='toc-2' href='#exhibits-and-calculations'>Exhibits and calculations</a><a class='toc-2' href='#decision'>Decision</a><a class='toc-2' href='#alternates'>Alternates</a><a class='toc-2' href='#scaling-10-100'>Scaling 10× / 100×</a><a class='toc-2' href='#deployment-aws-gcp-azure'>Deployment — AWS / GCP / Azure</a><a class='toc-2' href='#traps'>Traps</a><a class='toc-2' href='#follow-ups'>Follow-ups</a><a class='toc-2' href='#additional-exhibit'>Additional exhibit</a><a class='toc-2' href='#deep-dive-sensitivity-failure-drills-and-operating-plan'>Deep dive — sensitivity, failure drills and operating plan</a><a class='toc-3' href='#the-coin-flip-maths-and-where-money-stops-mattering'>The coin-flip maths, and where money stops mattering</a><a class='toc-3' href='#drill-a-dropdown-quietly-changes-its-mind'>Drill: a dropdown quietly changes its mind</a><a class='toc-3' href='#30-60-90-days'>30-60-90 days</a><a class='toc-3' href='#sources'>Sources</a><a class='toc-2' href='#rubric-and-60-90s-closing'>Rubric and 60–90s closing</a></aside>
 </div>
 <div id="searchOverlay" hidden><div class="search-box">
 <input id="searchInput" type="text" placeholder="Search every page..." autocomplete="off">

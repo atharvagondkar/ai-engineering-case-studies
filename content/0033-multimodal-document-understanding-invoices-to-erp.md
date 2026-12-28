@@ -106,6 +106,29 @@ Keep extraction schema and validation rules portable; they encode your AP policy
 **VLM provider outage at month-end?** Queue absorbs hours; OCR+rules fallback for top suppliers; review team surge plan. Cycle-time SLA degrades gracefully, accuracy does not.
 **Measure ROI honestly?** Cost/invoice all-in, discount capture $, posting-error reversals, cycle time — reported monthly against the $4.10 baseline.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### The review queue is the real constraint, and it is already full
+
+Start with an uncomfortable recomputation: $20\%$ review of $4,600$ invoices/day is $920$ reviews, but AP capacity is $\sim 900$/day at 3 minutes each. The design as stated has no slack at all, and at month-end peak ($9,000$/day) review demand hits $1,800$ against the same $900$ capacity, so the $<4$-hour cycle target fails by queueing long before extraction quality matters. Straight-through must reach at least $1 - 900/4600 = 80.4\%$ on an average day and $\sim 90\%$ at peak, or review time must fall below $\sim 1.5$ minutes via better field-crop UI, or surge staffing is a budgeted line rather than a hope. Unit cost flips on the same lever: cost per invoice is $0.23 + 1.40 \times r$ dollars where $r$ is review rate (3 min at $\$28$/hr is $\$1.40$ per reviewed invoice), so the $\$0.80$ ceiling breaks at $r \approx 41\%$, and a $40\%$ review rate already costs $\$0.79$ with zero margin. If review takes 5 minutes instead of 3, the $20\%$ case rises from $\$0.51$ to about $\$0.70$ — still viable, but combined with VLM price quadrupling from $\$0.06$ to $\$0.24$ it reaches $\$0.88$ and the build-versus-buy answer flips toward the outsourced vendor at $\$1.50$ only if that vendor absorbs peak staffing. Accuracy sensitivity is compounding, not linear: dropping per-field accuracy from $99.5\%$ to $99.0\%$ moves fully-correct 25-field invoices from $0.995^{25} \approx 88\%$ to $0.99^{25} \approx 78\%$, which pushes review rate up by roughly 10 points and cost to about $\$0.65$ — the gates protect posting errors, but the queue pays. The early-payment upside is the softest number: $\$4.8$M assumes half of $30\%$ of $\$480$M spend captures $2\%$; if treasury policy or supplier terms halve eligibility again, upside is $\$1.2$M, still dwarfing the $\$612$k platform cost, so the project survives losing that argument entirely.
+
+$$
+\text{cost/invoice} \approx 0.23 + 1.40\,r, \qquad r_{\max} = \frac{0.80-0.23}{1.40} \approx 41\%
+$$
+
+### Pre-mortem: a supplier redesign silently breaks amounts
+
+A top-20 supplier changes its invoice template; the VLM now reads the pre-tax subtotal as the total on $6\%$ of its invoices, arithmetic validation passes because line items were also mis-grouped, and auto-posting creates systematic underpayments discovered at statement reconciliation a month later. Detection: per-supplier auto-post rate and field-confidence distributions with alerts on $>3$-point weekly shifts; posting-reversal rate by supplier cohort (page above $0.1\%$); amount-distribution drift per supplier (median invoice value moving $>10\%$ week-over-week without a volume explanation); and a daily stratified audit of $200$ auto-posted invoices, oversampling suppliers whose layout hash changed. Rollback is cohort-level: disable auto-post for that supplier, route to review-all, quarantine and reverse postings since the layout-change date, then re-calibrate thresholds on $500$ labelled invoices from the new template before re-enabling. Bank-detail changes never participate in any of this — they stay human-verified regardless of confidence.
+
+### 30-60-90 operating plan
+
+Days 0–30 (AP lead + ML engineer): shadow mode on top-50 suppliers, extraction scored against human entry; gates are amount-field precision $\ge 99.9\%$ at chosen thresholds and calibrated confidence (predicted vs observed accuracy within 1 point per decile). Days 31–60 (ERP integration lead + AP Ops): auto-post enabled for the first cohort only; gates are posting-error rate $<0.1\%$, review queue clearing within 4 hours at $1.5\times$ average volume in a load drill, and duplicate/bank-change flags catching $100\%$ of seeded test cases. Days 61–90 (Procurement + Finance): expand by supplier cohort, prioritise review by value $\times$ uncertainty for discount capture; gates are cost/invoice $\le \$0.65$ measured all-in, straight-through $\ge 80\%$ without loosening any threshold, and discount capture reported separately from processing savings so the two are never double-counted.
+
+### Sources
+
+- [Donut: document understanding transformer without OCR](https://arxiv.org/abs/2111.15664)
+- [LayoutLMv3: pre-training for document AI with unified text and image masking](https://arxiv.org/abs/2204.08387)
+
 ## Rubric
 
 - Confidence-gated pipeline with deterministic validation — 25 pts

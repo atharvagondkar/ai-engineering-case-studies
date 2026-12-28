@@ -105,6 +105,29 @@ Cloud mechanics are trivial here; routing by intent and a rehearsed phased-launc
 **Eval labels found noisy (judge agreement 78%)?** Re-label billing slice with two annotators + adjudication within the 48h; decision on cleaned numbers.
 **Announcement already sent?** "Phased rollout starting with…" wording; customers forgive phasing, not wrong refund promises.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### How fragile is the phased-launch arithmetic?
+
+Start with uncertainty the sponsor will probe. Overall quality is $86.4\%$ on $n=600$, a $95\%$ interval near $\pm 2.8$ points, so the true value could plausibly be $89\%$ — still below the $90\%$ gate. Billing is $71\%$ on $n=120$, interval roughly $\pm 8$ points; even the optimistic end, $79\%$, is nowhere near launchable, which is why the decision does not hinge on sampling luck. Expected production quality under launch-all is
+
+$$0.18 \times 71\% + 0.82 \times 90.1\% \approx 86.6\%,$$
+
+and expected wrong billing answers are $40{,}000 \times 0.18 \times 0.29 \approx 2{,}088$ per month. Sensitivity on the harm side: if only $10\%$ of wrong answers become disputes at $\$60$ each, monthly cost is about $\$12{,}500$ rather than $\$42{,}000$; the recommendation survives, because refund-promise errors create regulatory and trust exposure that the $\$60$ handling figure understates. What would flip it? If billing were $3\%$ of traffic instead of $18\%$, wrong answers fall to about $350$ a month and launch-all with heavy sampling becomes defensible. If billing were $45\%$ of traffic, phased launch launches only $55\%$ of scope and delay-all gains ground, since the announcement would describe a minority of the product. Root-cause sensitivity matters too: $19$ of $35$ failures cite the draft policy and $9$ are arithmetic, so the two fixes address about $80\%$ of observed failures; if re-eval shows they address only $40\%$ — the draft doc was a symptom of broader index hygiene problems — billing re-entry slips beyond two weeks and the sponsor must hear that early. Judge reliability is the final lever: if label audit finds judge agreement at $78\%$, the $71\%$ figure itself is suspect, and $48$ hours must be spent re-labelling before any option is chosen.
+
+### Drill: the purge works, the index quietly re-ingests the draft
+
+Pre-mortem: two weeks after phased launch, the nightly index refresh re-ingests the superseded refund policy from a shared drive, because the source allowlist was applied to the manual rebuild but not the scheduled job. Billing quality, newly re-entered, decays without any deploy. Detection: a daily canary set of $50$ billing questions with known-correct policy citations, alerting if citation-to-current-policy rate falls below $98\%$; index-diff monitoring that flags any newly ingested document whose title matches policy patterns but whose source is outside the allowlist; and weekly human sampling of $200$ billing answers, paging the support quality lead if judged quality drops below $88\%$. Rollback is rehearsed, not improvised: flip billing routing back to human queues with agent-drafted replies, swap the search index alias to the last clean snapshot, purge and rebuild from allowlisted sources only, and replay the canary set before re-entry. Customers who received wrong refund promises in the window are identified from conversation logs and corrected proactively; the sponsor hears the scope from us before the complaint queue tells them.
+
+### 30-60-90 after the launch decision
+
+**Days 0–30 (owner: FDE with support quality lead).** Execute phased launch, land the calculator and numeric verifier, and re-enter billing only at $\geq 90\%$ on $200$ fresh cases plus one shadow week. Gate metrics: non-billing quality holding $\geq 90\%$ in production sampling, billing human-queue wait times not degrading beyond the pre-launch baseline. **Days 31–60 (owner: customer support operations manager).** Move eval gates into CI so index or prompt changes run slice-level evals before release; add source-allowlist contract tests for every ingestion job. Gate: two consecutive releases pass through the gate without manual heroics. **Days 61–90 (owner: sponsor and vendor account lead jointly).** Review harm metrics — disputes, goodwill credits, complaint rate by intent — against the options exhibit's predictions, and renegotiate the milestone on evidence. Decide whether the next intent slice launches under the same phased pattern. The deliverable at day 90 is a launch process where a failing slice is routine, not a $48$-hour crisis.
+
+### Sources
+
+- [Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena](https://arxiv.org/abs/2306.05685)
+- [NIST AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework)
+
 ## Rubric
 
 - Eval verified before acting on it — 15 pts

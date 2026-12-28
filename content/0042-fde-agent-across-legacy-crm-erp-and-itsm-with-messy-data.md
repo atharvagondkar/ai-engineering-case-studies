@@ -106,6 +106,29 @@ Keep tool services inside the customer network boundary near legacy systems; onl
 **Correctness 84% at pilot gate?** Error-slice by cause (resolution vs tool vs reasoning); usually resolution dominates — invest there, delay expansion, keep pilot cohort.
 **Security review demands data-flow diagram?** Produced from architecture: user identity → tool layer → systems; model sees only tool results for that user, logged per query.
 
+## Deep dive — sensitivity, failure drills and operating plan
+
+### Precision is the budget; recall is negotiable
+
+Treat the resolution numbers as a trust budget. Deterministic matching covers $71\%$ of ERP volume, fuzzy matching at similarity $\geq 0.92$ adds $19$ points, and the remaining $10\%$ waits for stewards. Suppose lowering the fuzzy threshold to $0.88$ lifts coverage from $90\%$ to $94\%$. That looks like progress until precision is priced. If precision falls from $99\%$ to $97\%$, then among, say, $20{,}000$ agent answers a month that depend on a fuzzy join, expected wrong-account answers rise from roughly
+
+$$20{,}000 \times (1-0.99)=200 \quad\text{to}\quad 20{,}000 \times (1-0.97)=600,$$
+
+and those errors are not random typos; they attach another customer's orders and incidents to Acme. The recommendation flips well before that: I would trade coverage back down if audited fuzzy-match precision drops below $98.5\%$ on a $500$-pair steward-labelled sample, because the pilot gate is $\geq 90\%$ answer correctness and wrong joins poison otherwise perfect tool calls. Conversely, if deterministic coverage turns out to be only $55\%$ rather than $71\%$ — tax IDs missing more often than profiling suggested — fuzzy plus steward work must cover $35$ points to reach $90\%$, and the top-$500$ accounts carrying $68\%$ of order value become even more important: resolve those manually, launch narrower, and let long-tail recall grow. Freshness has its own flip point. A $4$-hourly ERP batch is tolerable for order status if answers are timestamped; if the business actually needs sub-hour status for, say, same-day shipping decisions, the replica architecture is wrong and no prompt fixes it — that requirement would justify the real-time ERP integration the plan deliberately avoids. Likewise, CRM's $5$ requests/second SOAP limit caps live lookups at $18{,}000$ per hour; $600$ users asking $10$ questions in a peak hour is fine, but $10{,}000$ users at that rate is $100{,}000$ calls and forces a CRM replica too. The sensitivity that matters most is therefore not model quality but join precision and the freshness tolerance sales-ops truly has.
+
+### Drill: a steward approves a bad merge before quarter-end
+
+Pre-mortem: under quarter-end pressure, a steward bulk-approves fuzzy matches for a region; two similarly named distributors merge, and account managers start quoting each other's order status. Detection: nightly reconciliation comparing resolved-ID order totals against ERP control totals, alerting on shifts above $1\%$ for any top-$500$ account; a canary set of $200$ known-answer cross-system questions run after every resolution-pipeline change, failing the release if correctness drops below $95\%$ on that set; and user feedback tagged "wrong account," where even $3$ confirmed reports in a day page the data steward lead. Rollback steps are ordered: freeze new match approvals, revert the resolution mapping to the previous versioned snapshot (mappings must be versioned, never edited in place), invalidate cached answers for affected account IDs, and notify the $40$ pilot users which accounts were touched and for how long. The agent keeps running on deterministic matches only until precision is re-audited. Post-incident, bulk approval above a value threshold requires a second steward, because the failure was process-shaped, not model-shaped.
+
+### Operating plan, first ninety days
+
+**Days 0–30 (owner: data steward lead).** Pilot with $40$ sales-ops users on top-$500$ accounts; gates are $\geq 90\%$ judged correctness on the $400$-question set, $100\%$ citation presence, zero permission leaks, and median answer time under $1$ minute versus the $9$-minute manual baseline. Steward queue SLA: high-value unmatched accounts reviewed within $5$ business days. **Days 31–60 (owner: FDE with CRM/ERP platform owners).** Expand account coverage by order value, not alphabetically; add disambiguation prompts where match confidence is split; gate expansion on fuzzy precision holding $\geq 98.5\%$ and weekly active usage $\geq 60\%$ of the pilot group. Decide, from logged demand, whether ticket creation is really the phase-2 action users want. **Days 61–90 (owner: sales-ops director).** Roll to the wider $600$ users region by region, each region gated on its own permission-leak tests. Publish a freshness and coverage dashboard — percentage of order value resolved, ERP replica age, steward backlog — so trust is inspectable. Success at day 90 is not "agent launched" but coverage of order value above $90\%$ with precision intact and a funded decision on real-time ERP based on measured staleness complaints, not anecdotes.
+
+### Sources
+
+- [A Critical Re-evaluation of Benchmark Datasets for (Deep) Learning-Based Matching Algorithms](https://arxiv.org/html/2307.01231v2)
+- [OWASP Top 10 for Large Language Model Applications](https://owasp.org/projects/top-10-for-large-language-model-applications?tab=example)
+
 ## Rubric
 
 - Entity resolution quantified, precision-first — 25 pts
